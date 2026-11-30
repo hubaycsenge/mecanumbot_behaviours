@@ -130,7 +130,8 @@ adds is the three things a constants file cannot say about itself:
   the LED condition's would fail without them;
 * **what the checkpoint list means.** The first entry becomes `start_position`,
   the last becomes `target_position`, and the rest — the first included — is the
-  route in `Dog_checkpoints`, copied to `patrol_checkpoints` for the search;
+  route in `Dog_checkpoints`, copied to `patrol_checkpoints` for the search,
+  with the file's `patrol_detours` put in between (`behaviours/patrol.py`);
 * **what is state rather than configuration.** Seeded on every entry (the route
   keys `Dog_current_checkpoint` / `Dog_max_checkpoint` / `patrol_checkpoints`
   when the file is loaded in `setup()`), so nothing has to guess whether a key
@@ -234,7 +235,8 @@ colcon test --packages-select mecanumbot_leading_behaviour   # lint only
 
 `tree_common.create_recover_lost_sequence()` builds it for every tree: a parallel
 with `SuccessOnOne` policy running `WaitForPerson` against an endless patrol loop of
-`Spin360` → `ManageSearchCheckpoint` → `Approach(target_type="patrol")`. The robot
+`Spin360` → `ManageSearchCheckpoint` → `Approach(target_type="patrol")` (since
+2026-11-27 with the two guards described below). The robot
 therefore scans a full circle, walks to the next checkpoint, scans again, and so on
 along the route, reversing at either end. As soon as a person is seen the patrol is
 cancelled, and `WaitForPerson` sets `patrol_direction` from which side of the route
@@ -248,6 +250,43 @@ who was never placed. Until 2026-09-24 that recorded direction was all there was
 the patrol after losing the human searched the way the *previous find* had pointed:
 in that day's run the tree opened by finding the human ahead, lost them behind it,
 and patrolled forwards, away from them.
+
+**Detours.** The patrol only looks from places on the route, and somebody behind a
+screen off it is hidden from every one of them. `patrol_detours` adds places the
+patrol searches from that the robot never leads through:
+
+```yaml
+patrol_detours:
+  - "{'after': 8, 'x': 0.10, 'y': 2.20}"   # behind the west screens, Etho_test
+```
+
+`after` is the route checkpoint it follows; `x`/`y` are lower case so the loader
+does not read the entry as a checkpoint. The Etho_test file has the one above
+since 2026-11-26, in the pocket south-east of the west screens that the whole
+8 → 9 leg and waypoint 9 cannot see into. Which way the patrol sets off is still
+judged along the route.
+
+**The last sighting first, and no turn twice on one spot** (2026-11-27). The loop
+is now `ScanUnlessJustDone` → `ManageSearchCheckpoint` → `GoToSearchPlace`:
+
+* The patrol's first stop is **where the human was last seen**, when that is at
+  least `search_last_seen_min_distance` (1.0 m) from the robot. `ManageSearchCheckpoint`
+  writes it to `patrol_last_seen` and `Approach(target_type="last_sighting")` drives
+  there, stopping `route_stop_distance` short: it is a place, not a person, and the
+  human's `robot_closeness_threshold`, measured along the straight line from the
+  robot, would leave the goal on the near side of the screen they were behind. If
+  nav2 cannot get there the patrol goes on to the checkpoints. After it, the patrol
+  snaps to the nearest checkpoint and carries on in the direction already chosen.
+* **Every stop gets a full scan.** A guard that skipped the scan within 0.6 m and
+  60 s of the last full turn (`LookedRoundHere`) was added and removed on
+  2026-11-27.
+
+Why: in the run of 2026-11-27 08:33 the human stood behind the blue screen at the
+start the whole time, south of it, while checkpoints 0 and 1 are north of it. The
+robot lost them at checkpoint 2 and turned three full circles there: the look back,
+the patrol's opening scan, and a second scan after a 1 cm "drive" to the checkpoint
+it already stood on. Then it patrolled 1 → 0 → 1 → 2 → 3 looking at the screen from
+the wrong side. These changes are shared by all four leading conditions.
 
 The cancellation is immediate and mid-movement: `WaitForPerson` succeeding makes the
 parallel succeed, which invalidates the running search branch, so whichever leaf was
@@ -273,16 +312,6 @@ passed: until 2026-09-30 it took the checkpoint *nearest* the robot, which walke
 pair standing just past one back to it, and it did not run after the opening seek at
 all, so a human found part-way along the first stretch was walked back to the start.
 The same helper backs `path_progress_sign()`, which decides the patrol direction.
-
-### `ctrl_tree.py` logic
-
-1. Load constants.
-2. Turn toward start.
-3. Approach start.
-4. Turn toward target.
-5. Approach the last checkpoint (`target_type="last_checkpoint"`), i.e. stop short of
-   the target itself — the target is where the human should end up. `LED_tree.py` and
-   `bottom_up_tree.py` do the same; only `TurnToward` faces `target_position` proper.
 
 ### `dog_tree.py` logic
 
@@ -450,36 +479,49 @@ back, no alternation, no script — but its head is no longer motionless, which 
 difference from the runs before that date. `body_gaze_enabled: false` in the constants
 file switches the gaze off in both trees.
 
-### `LED_tree.py` logic
+### `LED_tree.py` and `ctrl_tree.py` logic (`route_condition.py`)
 
-1. Load constants.
-2. `SeekOrFind` selector — approach the subject, or run lost recovery then approach.
-3. Turn toward the subject, park the head (`LevelHead`: up to here the body gaze has
-   been tilting it to the person) and catch attention with the LEDs.
-4. Approach the target **with the lights running** (`LeadWithLights`, a parallel of the
-   drive and `LEDLeadSignal` that ends when the drive does). There, turn to the target
-   (the short way round) and play the green `indicate_target` signal. Then address
-   the person, by how far away they are. Within `Dog_following_max_threshold` of the
-   robot (the same threshold the dog tree shows the target on, settable on the web
-   GUI's behaviour page): turn to them, park the head and blink the panels that point at the target in
-   yellow for `LED_direction_hold` seconds (`LEDTargetDirection`, `LED_direction_*`; the
-   other panels stay dark). Further off or out of view: go to them — searching the
-   route first if nobody is in view — face them and play `catch_attention` on all four
-   panels. Either way, turn back to the target and play the green signal again.
-5. **The ball comes first from arrival on** (`BallFirstAfterArrival`, a selector
-   *without* memory over everything after step 4's drive): it asks about the ball on
-   every tick, so the moment the robot is handed it, whatever turn or signal is running
-   is stopped and the robot turns straight to where the person was last seen (the short
-   way round), plays the thank pattern on the panels facing them, and waits
-   `thank_delay` before thanking again while it still holds the ball. It only spins to
-   find somebody (`FindPeople`) if nobody has been seen at all. Otherwise: the end-of-route
-   signalling above, then, while the subject is at the target, point at it with the
-   lights, turn to it and play the near-target indication; when they are not, the root
-   restarts (steps 2–4). Until 2026-10-21 the ball was only asked about after all of
-   step 4 had played out, between rounds of the show loop, and the reaction always
-   spun to find a person first -- so the thank-you came late, after a search for
-   somebody who was standing right there. Until 2026-09-21 it came after the show loop
-   and was never reached at all.
+Since 2026-11-27 both non-dog conditions are built by one function,
+`route_condition.create_route_condition_root(condition, yaml_path)`, and walk the
+same route as the dog-inspired tree. They differ from it, and from each other, only
+in what they signal; the module docstring has the table.
+
+1. Load constants, wait for the trial start, then reach the person at the start:
+   walk up, turn to them, park the head, `catch_attention` (both conditions) — or,
+   if nobody is in view, search first (the shared patrol below).
+2. **Lead a leg** (`FollowRoute`), with `LEDLeadSignal` running beside it in the LED
+   condition and dark in Control. **No look back** — that turn is the dog-inspired
+   condition's manipulation. The leg is cut short when the human stops following
+   (`check_in_grace`), and `DogCheckFollowing` then decides whether they are lost.
+3. **Lost: back down the route to the start** (`ReturnAlongRoute`, inside
+   `FindOnWayBackOrSearch`). From wherever the human was lost — the end of the
+   route included — the robot drives the checkpoints back to checkpoint 0 as one
+   waypoint goal, each waypoint facing the one before it, with no turn on the spot.
+   `WaitForPerson` runs beside it: the moment anybody is seen the drive is
+   cancelled and the robot walks up to them, turns to them and greets them. Only
+   if it gets back to the start without seeing anybody (or nav2 cannot drive the
+   way back) does it **search**, with the shared lost-subject patrol (full turns,
+   the last sighting first, the route back and forth). Leading then resumes from
+   wherever the pair is (`DogResumeLeading`). Until 2026-11-27 losing the human
+   went straight into the patrol, whose opening full turn was effectively a look
+   back.
+4. **At the end of the route** the LED condition turns to the target, plays
+   `indicate_target`, points it out to a near person with `LEDTargetDirection` (or
+   goes to a far one and asks for attention), shows it again, and repeats while
+   they stay near the target; when they are not, the cycle fails into step 3. The
+   Control condition holds still there until the ball.
+5. **The ball comes first, always**: a selector without memory over everything
+   above, so the moment `has_object` turns true the robot turns to the person
+   (spinning to find somebody only if nobody has been seen), parks the head and
+   plays `thank` — on the panels facing them in the LED condition.
+
+The head moves only while the robot looks for the person: the body gaze tilts it
+in the LED condition, the search tilt in Control, and it is parked level
+(`LevelHead`) before every signal. Neither condition nods (`look_down=False`).
+
+Until 2026-11-27 the LED tree sent nav2 one goal straight to the last checkpoint,
+and the Control tree one to the start and one to the end, so neither walked the
+route the Doglike condition leads along.
 
 #### What the lights show, and why
 

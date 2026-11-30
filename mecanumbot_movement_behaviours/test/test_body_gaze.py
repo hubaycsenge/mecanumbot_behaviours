@@ -28,6 +28,7 @@ from mecanumbot_movement_behaviours.body_gaze import (
     profiles_from_literals,
     seat_from_literal,
     tilt_interval,
+    wedge_range,
 )
 
 NECK = NeckModel()
@@ -93,40 +94,46 @@ class TestCloserMeansHigher:
         assert positions == sorted(positions)
         assert positions[-1] - positions[0] > 1.0
 
-    def test_a_standing_waist_is_mid_frame_at_every_range(self):
-        # The middle of a 1.75 m body, where the hands, elbows and hips are.
-        for distance in (0.6, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0):
+    def test_a_standing_head_and_hips_are_in_frame_at_every_range(self):
+        # 2026-11-26, 149 s: a person at 1.5 m framed knees to shoulders, the
+        # head cut off. The head of a 1.75 m body is kept, and the hips too.
+        for distance in (0.6, 0.75, 1.0, 1.5, 2.0, 2.7, 3.0, 4.0):
             pos = pos_for(candidates=[(distance, 0.0)])
             low, high = NECK.visible_band(pos, distance)
-            assert low < 0.875 < high, distance
-            assert (low + high) / 2.0 == pytest.approx(0.875, abs=0.35), distance
+            assert high > 1.75, distance
+            assert low < 0.9, distance
 
     def test_a_close_person_is_not_looked_over(self):
-        # The 2026-10-16 pilot: aimed at the top of the head, the camera looked
-        # at the ceiling and the person was at the bottom edge. Hips to chest
-        # now, with the head above the frame.
-        pos = pos_for(candidates=[(0.7, 0.0)])
-        low, high = NECK.visible_band(pos, 0.7)
-        assert low < 0.9 and high > 1.3
-        assert high < 1.5
+        # The 2026-10-16 pilot looked at the ceiling over people; on the
+        # corrected neck, keeping the head leaves little more than a hand's
+        # breadth of wall above it.
+        for distance in (0.7, 1.0, 1.5, 2.0):
+            pos = pos_for(candidates=[(distance, 0.0)])
+            low, high = NECK.visible_band(pos, distance)
+            assert high < 2.15, distance
 
-    def test_a_whole_standing_body_is_in_frame_from_three_metres(self):
-        pos = pos_for(candidates=[(3.0, 0.0)])
-        low, high = NECK.visible_band(pos, 3.0)
-        assert low < 0.2 and high > 1.6
+    def test_a_close_person_lifts_the_head_above_the_driving_level(self):
+        # The look back has to be visible: at 1.5 m the head rose by 0.15
+        # (4 deg) on the waist rule, less than a nod.
+        assert pos_for(candidates=[(1.5, 0.0)]) > 5.71 + 0.5
+
+    def test_a_whole_standing_body_is_in_frame_from_three_and_a_half_metres(self):
+        pos = pos_for(candidates=[(3.5, 0.0)])
+        low, high = NECK.visible_band(pos, 3.5)
+        assert low < 0.2 and high > 1.75
 
     def test_the_seeking_pose_alone_misses_the_body_up_close(self):
         # Why one fixed pose was never going to do.
         assert not in_frame(REST, 0.7, 0.875)
 
-    def test_a_body_too_tall_for_the_frame_is_looked_at_round_its_middle(self):
+    def test_a_body_too_tall_for_the_frame_keeps_its_head(self):
         # Somebody standing 0.8 m away: floor to head is more than the frame
-        # holds, so there is no tilt that fits it, and the middle is kept.
+        # holds, so there is no tilt that fits it, and the top is kept.
         target = standing_at(0.8)
         lowest, highest, ideal = tilt_interval(NECK, target, SETTINGS.frame_margin)
         assert lowest == highest == ideal
-        middle = math.atan2(0.875 - NECK.camera_height, 0.8 - NECK.camera_forward)
-        assert ideal == pytest.approx(middle)
+        top = math.atan2(1.75 - NECK.camera_height, 0.8 - NECK.camera_forward)
+        assert ideal == pytest.approx(top - NECK.vfov / 2.0 + SETTINGS.frame_margin)
 
     def test_a_body_that_fits_is_looked_at_round_its_middle(self):
         low, high = BODY_PROFILES[BEAN_BAG]
@@ -154,27 +161,25 @@ class TestSeats:
         chair = pos_for(candidates=[(1.5, 0.0)], seats=seats)
         assert bean_bag < chair < standing
 
-    def test_a_seat_is_looked_at_with_no_lidar_return_on_it(self):
-        # The chair against the wall in the 09:02 run: the person's legs and
-        # the wall were one return, so the LiDAR reported nothing there.
-        pos = pos_for(seats=[CHAIR_SEAT])
-        assert pos is not None
-        assert in_frame(pos, 3.9, 0.95) and in_frame(pos, 3.9, 0.5)
+    def test_an_empty_seat_is_not_looked_at(self):
+        # Until 2026-11-27 an empty seat in view was a target; the gaze now
+        # frames only what the fusion, the LiDAR or the camera reports.
+        assert pos_for(seats=[CHAIR_SEAT]) is None
 
     def test_a_seat_with_a_return_on_it_is_one_target_not_two(self):
         targets = gaze_targets(ROBOT, [], [(1.4, 0.1)], [BEAN_BAG_SEAT], BODY_PROFILES)
         assert len(targets) == 1
         assert "bean_bag" in targets[0].label
 
-    def test_a_seat_behind_the_robot_is_not_looked_at(self):
-        assert pos_for(seats=[Seat(CHAIR, -2.0, 0.0)]) is None
-
     def test_a_seat_can_carry_its_own_heights(self):
         low_stool = Seat(CHAIR, 1.5, 0.0, 0.6, low=0.2, high=0.9)
-        assert pos_for(seats=[low_stool]) < pos_for(seats=[Seat(CHAIR, 1.5, 0.0, 0.6)])
+        on = [(1.5, 0.0)]
+        assert pos_for(candidates=on, seats=[low_stool]) < pos_for(
+            candidates=on, seats=[Seat(CHAIR, 1.5, 0.0, 0.6)]
+        )
 
     def test_an_unknown_kind_is_treated_as_standing(self):
-        assert pos_for(seats=[Seat("hammock", 1.5, 0.0)]) == pos_for(
+        assert pos_for(candidates=[(1.5, 0.0)], seats=[Seat("hammock", 1.5, 0.0)]) == pos_for(
             candidates=[(1.5, 0.0)]
         )
 
@@ -208,44 +213,56 @@ class TestWhatIsLookedAt:
         assert in_frame(both, 3.0, 1.70)
         assert both == pytest.approx(alone, abs=0.35)
 
-    def test_the_candidate_by_the_subject_comes_before_a_nearer_one(self):
-        # 2026-10-21: walking up to the subject at 3 m, the head went to a
-        # chair at 1.2 m instead.
-        targets = gaze_targets(
-            ROBOT, [], [(1.2, 0.2), (3.0, 0.0)], [], BODY_PROFILES, subject=(3.1, 0.1)
-        )
-        assert targets[0].distance == pytest.approx(3.0)
-        assert "by the subject" in targets[0].label
-
-    def test_with_nothing_by_the_subject_their_place_is_looked_at(self):
-        targets = gaze_targets(
-            ROBOT, [], [(1.2, 0.2)], [], BODY_PROFILES, subject=(3.0, 0.0)
-        )
-        assert targets[0].distance == pytest.approx(3.0)
-        assert "subject was last" in targets[0].label
-        assert len(targets) == 2
-
-    def test_the_tracked_person_by_the_subject_comes_first(self):
-        targets = gaze_targets(
-            ROBOT, [(1.0, 0.0), (2.5, 0.3)], [], [], BODY_PROFILES, subject=(2.6, 0.2)
-        )
+    def test_only_the_participant_counts_among_the_tracked(self):
+        # The first track is the participant; another tracked person is not a
+        # target, however near.
+        targets = gaze_targets(ROBOT, [(2.5, 0.3), (1.0, 0.0)], [], [], BODY_PROFILES)
+        assert len(targets) == 1
         assert targets[0].distance == pytest.approx(math.hypot(2.5, 0.3))
+        assert "tracked participant" in targets[0].label
 
-    def test_a_subject_out_of_view_changes_nothing(self):
-        without = gaze_targets(ROBOT, [], [(1.2, 0.2)], [], BODY_PROFILES)
-        behind = gaze_targets(
-            ROBOT, [], [(1.2, 0.2)], [], BODY_PROFILES, subject=(-3.0, 0.0)
-        )
-        assert behind == without
+    def test_the_participant_is_framed_at_any_bearing(self):
+        # Behind the robot: the head is at their height before a turn brings
+        # them into shot, and a candidate in view does not take it.
+        (target,) = gaze_targets(ROBOT, [(-1.5, 0.1)], [(1.2, 0.2)], [], BODY_PROFILES)
+        assert target.distance == pytest.approx(math.hypot(1.5, 0.1))
+        assert "out of view" in target.label
+        near = pos_for(people=[(-0.9, 0.2)])
+        far = pos_for(people=[(-3.0, 0.2)])
+        assert near > far
 
-    def test_the_controller_passes_the_subject_on(self):
-        gaze = BodyGazeController()
-        to_chair = gaze.update(0.0, ROBOT, [], [(1.0, 0.0)], REST, REST)
-        gaze = BodyGazeController()
-        to_subject = gaze.update(
-            0.0, ROBOT, [], [(1.0, 0.0), (3.0, 0.0)], REST, REST, subject=(3.0, 0.0)
+    def test_a_participant_out_of_range_leaves_it_to_the_candidates(self):
+        assert pos_for(people=[(6.0, 0.0)], candidates=[(1.2, 0.0)]) == pos_for(
+            candidates=[(1.2, 0.0)]
         )
-        assert to_subject < to_chair
+
+    def test_candidates_out_of_view_are_ignored(self):
+        assert gaze_targets(ROBOT, [], [(-1.0, 0.0)], [], BODY_PROFILES) == []
+
+    def test_a_candidate_comes_before_a_camera_wedge(self):
+        gaze = BodyGazeController()
+        assert gaze.desired(ROBOT, [], [(1.0, 0.0)], wedges=[3.0])[0] == pos_for(
+            candidates=[(1.0, 0.0)]
+        )
+
+    def test_with_nothing_else_the_camera_wedge_is_framed(self):
+        # The camera saw somebody the fusion could not place: the LiDAR inside
+        # its wedge says how far off, and a standing body there is framed.
+        gaze = BodyGazeController()
+        pos, why = gaze.desired(ROBOT, [], [], wedges=[2.0])
+        assert pos == pos_for(candidates=[(2.0, 0.0)])
+        assert "camera detection's wedge" in why
+
+    def test_the_nearest_wedge_decides_and_out_of_range_ones_are_ignored(self):
+        gaze = BodyGazeController()
+        assert gaze.desired(ROBOT, [], [], wedges=[3.5, 1.0])[0] == pos_for(
+            candidates=[(1.0, 0.0)]
+        )
+        assert gaze.desired(ROBOT, [], [], wedges=[6.0, 0.1])[0] is None
+
+    def test_the_controller_passes_the_wedges_on(self):
+        gaze = BodyGazeController()
+        assert gaze.update(0.0, ROBOT, [], [], REST, REST, wedges=[0.8]) > REST
 
     def test_of_two_candidates_the_nearer_decides(self):
         near_only = pos_for(candidates=[(1.0, 0.0)])
@@ -266,7 +283,7 @@ class TestWhatIsLookedAt:
 
     def test_the_gaze_stays_inside_its_own_limits(self):
         assert pos_for(candidates=[(0.35, 0.0)]) <= SETTINGS.max_pos
-        far_low = pos_for(seats=[Seat(BEAN_BAG, 4.4, 0.0)])
+        far_low = pos_for(candidates=[(4.4, 0.0)], seats=[Seat(BEAN_BAG, 4.4, 0.0)])
         assert far_low >= SETTINGS.min_pos
 
 
@@ -395,34 +412,50 @@ class TestConstantsFile:
             assert seat.kind in controller.profiles
 
 
-class TestExpectedBodyAtRest:
-    """With nothing in view, the head frames where a person is expected."""
+class TestRest:
+    """With nothing to frame, the head goes to the fixed seeking pose."""
 
-    def test_the_fixed_pose_is_kept_unless_asked(self):
+    def test_nothing_to_frame_is_the_seeking_pose(self):
         gaze = BodyGazeController()
         assert gaze.update(0.0, ROBOT, [], [], REST, None) == REST
         assert "seeking pose" in gaze.reason
 
-    def test_a_standing_body_at_the_rest_distance_is_framed(self):
-        gaze = BodyGazeController(settings=GazeSettings(rest_distance=2.5))
-        pos = gaze.update(0.0, ROBOT, [], [], 6.5, None)
-        assert "expected at 2.5 m" in gaze.reason
-        neck = NeckModel()
-        # a whole standing adult, feet to head, at three metres; the waist at two
-        low, high = neck.visible_band(pos, 3.0)
-        assert low <= 0.3 and high >= 1.75
-        low, high = neck.visible_band(pos, 2.0)
-        assert low <= 0.9 <= high
-
-    def test_it_is_far_below_the_old_seeking_pose(self):
-        # 6.5 tilts ~42 deg up since the 2026-10-21 recalibration
-        gaze = BodyGazeController(settings=GazeSettings(rest_distance=2.5))
-        pos = gaze.update(0.0, ROBOT, [], [], 6.5, None)
-        assert pos < 6.0
-        assert math.degrees(NeckModel().pitch(pos)) < 25.0
-
-    def test_a_target_still_wins_over_the_expectation(self):
-        gaze = BodyGazeController(settings=GazeSettings(rest_distance=2.5))
-        rest = gaze.update(0.0, ROBOT, [], [], 6.5, None)
-        near = gaze.update(1.0, ROBOT, [], [(0.8, 0.0)], 6.5, rest)
+    def test_a_target_wins_over_the_rest(self):
+        gaze = BodyGazeController()
+        rest = gaze.update(0.0, ROBOT, [], [], REST, None)
+        near = gaze.update(1.0, ROBOT, [], [(0.8, 0.0)], REST, rest)
         assert near > rest + 0.5
+
+
+class TestWedgeRange:
+    """The nearest LiDAR return between a camera detection's two bearings."""
+
+    # A 0..2pi scan, one beam per degree, as the LD08 driver publishes.
+    ANGLE_MIN = 0.0
+    STEP = math.radians(1.0)
+
+    def scan(self, returns):
+        ranges = [float("inf")] * 360
+        for degree, value in returns.items():
+            ranges[degree % 360] = value
+        return ranges
+
+    def test_a_wedge_across_the_axis_finds_returns_on_both_sides(self):
+        ranges = self.scan({355: 2.0, 3: 2.5})
+        bearing = math.radians
+        assert wedge_range(ranges, self.ANGLE_MIN, self.STEP, bearing(-8), bearing(8), 0.3, 4.5) == 2.0
+
+    def test_the_nearest_return_inside_decides(self):
+        ranges = self.scan({10: 3.0, 12: 1.4, 40: 0.9})
+        assert wedge_range(ranges, self.ANGLE_MIN, self.STEP, math.radians(5), math.radians(15), 0.3, 4.5) == 1.4
+
+    def test_returns_out_of_range_and_inf_are_skipped(self):
+        ranges = self.scan({10: 0.1, 11: 9.0, 12: float("nan")})
+        assert wedge_range(ranges, self.ANGLE_MIN, self.STEP, math.radians(5), math.radians(15), 0.3, 4.5) is None
+
+    def test_bearing_order_does_not_matter(self):
+        ranges = self.scan({350: 2.2})
+        a, b = math.radians(-15), math.radians(-5)
+        assert wedge_range(ranges, 0.0, self.STEP, a, b, 0.3, 4.5) == wedge_range(
+            ranges, 0.0, self.STEP, b, a, 0.3, 4.5
+        ) == 2.2

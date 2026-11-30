@@ -54,6 +54,12 @@ class FollowRoute(_routes.FollowRoute):
     KEYS = LEADING_KEYS
 
 
+class ReturnAlongRoute(_routes.ReturnAlongRoute):
+    """ReturnAlongRoute, reading this experiment's route keys."""
+
+    KEYS = LEADING_KEYS
+
+
 class CheckRobotAtLastCheckpoint(_routes.CheckRobotAtLastCheckpoint):
     """CheckRobotAtLastCheckpoint, reading this experiment's route keys."""
 
@@ -82,3 +88,11 @@ class GlanceBack(_turning.GlanceBack):
     """GlanceBack, reading this experiment's route keys."""
 
     KEYS = LEADING_KEYS
+
+
+class PatrolToLastSighting(_routes.PatrolToLastSighting):
+    """PatrolToLastSighting, reading this experiment's route keys."""
+
+    KEYS = LEADING_KEYS
+
+

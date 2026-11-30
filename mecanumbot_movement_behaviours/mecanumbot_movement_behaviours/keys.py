@@ -35,6 +35,7 @@ class KeyMap:
         "patrol_current_checkpoint": "patrol_current_checkpoint",
         "patrol_direction": "patrol_direction",
         "patrol_initialized": "patrol_initialized",
+        "patrol_last_seen": "patrol_last_seen",
         # --- the places a run is defined by -----------------------------------
         "start_position": "start_position",
         "target_position": "target_position",

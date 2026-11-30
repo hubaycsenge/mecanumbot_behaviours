@@ -17,11 +17,18 @@ One cycle of the loop (2026-11-27, as specified by Csenge):
 * **Check they are still following** (`DogCheckFollowing`): within
   `Dog_following_max_threshold`, and not out of sight for more than
   `Dog_max_wander_allowed` checks in a row. If not, they are lost.
-* **Lost: patrol.** The shared recovery (`tree_common`) searches the route back
-  and forth, from where the human was last seen first. The moment somebody is
-  seen it stops, and the robot walks up to them, turns to them and greets
-  them; leading then resumes towards the same end of the route
-  (`DogResumeLeading`), never towards a new one.
+* **Lost: back down the route** (`ReturnAlongRoute`, 2026-11-27). No look back
+  and no turn on the spot: the robot drives the route the other way, from
+  wherever it lost them -- the end of the route included -- to the start,
+  watching the whole way (`WaitForPerson`). The moment somebody is seen the
+  drive is cancelled, and the robot walks up to them, turns to them and greets
+  them. Only if it gets back to the start without seeing anybody does it
+  search, with the shared patrol (`tree_common`: full turns, the last sighting
+  first, the route back and forth). Either way leading then resumes towards
+  the same end of the route (`DogResumeLeading`), never towards a new one.
+  Until 2026-11-27 losing the human went straight into that patrol, whose
+  opening full turn on the spot was the look back this condition must not
+  have.
 * **At the end of the route** the LED condition shows the target as it did
   before (turn to it, `indicate_target`, point it out to a near person or go
   and ask a far one for attention, show it again, and repeat while they are
@@ -71,7 +78,9 @@ from mecanumbot_leading_behaviour.behaviours.route_behaviours import (
     CheckSubjectTargetSuccess,
     FindPeople,
     FollowRoute,
+    ReturnAlongRoute,
     TurnToward,
+    WaitForPerson,
 )
 from mecanumbot_leading_behaviour.behaviours.start_gate import WaitForTrialStart
 from mecanumbot_leading_behaviour.tree_nodes.tree_common import (
@@ -178,7 +187,7 @@ def create_lead_leg(condition):
 
 def create_led_show_target():
     """
-    The LED condition's signalling at the end of the route, as it was before.
+    The LED condition's signalling at the end of the route, as it was before
 
     Its last step repeats while the human stays near the target and fails when
     they are not, which ends the lead cycle and sends the robot to find them.
@@ -240,7 +249,7 @@ def create_led_show_target():
 
 
 def create_control_wait_at_end():
-    """The Control condition at the end of the route: stand there until the ball."""
+    """Build the Control condition at the end of the route: stand there until the ball."""
     wait = py_trees.composites.Sequence(name="WaitAtEndSeq", memory=True)
     wait.add_children(
         [
@@ -250,6 +259,39 @@ def create_control_wait_at_end():
     )
     return wait
 
+
+def create_find_on_way_back():
+    """
+    Look for a lost human by walking the route back to the start, then searching.
+
+    The drive back runs beside `WaitForPerson`: the moment anybody is seen it
+    is cancelled and this succeeds, and the tree goes on to walk up to them and
+    greet them. Getting back to the start alone fails the parallel (so does a
+    way back nav2 cannot drive), and only then does the robot search for them
+    with the shared patrol -- full turns and all.
+    """
+    drive_back = py_trees.composites.Sequence(name="DriveBackToStart", memory=True)
+    drive_back.add_children(
+        [
+            ReturnAlongRoute(name="ReturnAlongRoute"),
+            py_trees.behaviours.Failure(name="BackAtStartAlone"),
+        ]
+    )
+    way_back = py_trees.composites.Parallel(
+        name="WatchOnTheWayBack",
+        policy=py_trees.common.ParallelPolicy.SuccessOnOne(),
+    )
+    way_back.add_children(
+        [
+            WaitForPerson(name="InterruptWayBackOnPerson", look_down=False),
+            drive_back,
+        ]
+    )
+    find = py_trees.composites.Selector(name="FindOnWayBackOrSearch", memory=True)
+    find.add_children(
+        [way_back, create_recover_lost_sequence(ID="Patrol", look_down=False)]
+    )
+    return find
 
 def create_route_condition_root(condition, yaml_path):
     """Build the LED or Control tree around the route; see the module docstring."""
@@ -289,13 +331,13 @@ def create_route_condition_root(condition, yaml_path):
     lead_cycle = py_trees.composites.Sequence(name="LeadCycleSequence", memory=True)
     lead_cycle.add_children([show_or_lead, still_following])
 
-    # --- lost: patrol until somebody turns up, greet them, lead on -----------
+    # --- lost: back down the route, search at the start, greet, lead on -----
     recover_and_resume = py_trees.composites.Sequence(
         name="RecoverAndResumeSeq", memory=True
     )
     recover_and_resume.add_children(
         [
-            create_recover_lost_sequence(ID="Patrol", look_down=False),
+            create_find_on_way_back(),
             create_greet(ID="Regain"),
             DogResumeLeading(name="ResumeLeadingCheckpoint"),
         ]

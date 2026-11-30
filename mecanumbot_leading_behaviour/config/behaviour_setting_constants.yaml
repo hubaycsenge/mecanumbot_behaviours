@@ -30,7 +30,7 @@ bottom_up_tree_node:
     # ======================================================================
     # Tunables. Every key below used to be a constructor default or a module
     # constant in the behaviour library. A file that omits one keeps the
-    # packaged default in `behaviours/constants.py`.
+    # packaged default in the package's `defaults.py`.
     #
     # Angles are in degrees and reach the blackboard in radians, under the
     # same name without the `_deg` suffix.
@@ -101,8 +101,8 @@ bottom_up_tree_node:
     glance_revolutions: 1.0
     # Pacing: a look back every so many checkpoints and every so many seconds,
     # whichever falls due first, plus straight away whenever the human goes
-    # out of sight or drops further than Dog_following_max_threshold. Either
-    # counter at 0 switches that half off.
+    # out of sight (visibility_time_threshold). Distance alone does not call
+    # for one. Either counter at 0 switches that half off.
     check_in_every_checkpoints: 1
     check_in_interval: 20.0
     # How long the human has to be out of sight or trailing before a leg of
@@ -193,26 +193,24 @@ bottom_up_tree_node:
     body_gaze_max_pos: 7.41
     body_gaze_deadband: 0.1          # smallest change worth a command (0.1 is ~3 deg)
     body_gaze_min_interval: 0.4      # shortest time between two commands [s]
-    body_gaze_release_delay: 1.0     # nothing in view this long -> back to neck_seek_pos [s]
+    body_gaze_release_delay: 1.0     # nothing in view this long -> back to the rest [s]
     body_gaze_switch_jump: 0.8       # a body this much further off than the one in view is another body [m]
     body_gaze_switch_delay: 2.0      # ...and is only followed after being the nearest this long [s]
     body_gaze_candidate_timeout: 0.5 # how old the LiDAR's candidate list may be [s]
-    body_gaze_subject_gate: 1.0      # a candidate this near the subject's last place is looked at first [m]
-    body_gaze_subject_memory: 30.0   # how long that place is believed [s]
-    # 30 s since 2026-11-25 (was 10): a look-back falls due 2 s after the human is
-    # last seen and turns for up to ~16 s, so with 10 s the place they were last
-    # seen was forgotten before the turn reached it; the head then fell back to the
-    # rest pose (stress sessions of 2026-11-25: look-backs 7-22 s after last seen).
-    body_gaze_rest_distance: 2.0  # nothing in view -> frame a standing body this far off [m]
-    # 2026-11-25: replaces neck_seek_pos as the gaze's rest. 2.0 m is
-    # Dog_following_max_threshold, where the human is expected to be; through the
-    # neck model it is n_pos 5.71 (+19 deg), computed, so it follows the next
-    # recalibration.
+    body_gaze_camera_bearing_offset_deg: -7.5  # camera -> LiDAR bearing, as the fusion node's camera_bearing_offset_deg
+    body_gaze_wedge_margin_deg: 4.0  # a camera wedge widened this much each side before the scan is read in it
+    # 2026-11-27: one rule throughout -- the head frames the tracked participant,
+    # else the LiDAR candidates in view, else the nearest LiDAR return inside a
+    # camera detection's wedge; with none, the fixed neck_seek_pos. Removed: the
+    # subject's last place (subject_gate, subject_memory), the occluded framing
+    # (occluded_after) and the occluded rest at 2 m (rest_distance), which aimed
+    # the camera above a participant standing in the open (stress session 08:54).
     # The band of heights each kind of body occupies, from the floor to the
-    # top of the head [m]; the head looks at its middle height (the waist of
-    # somebody standing). A kind left out keeps the packaged band; `standing`
-    # is anybody not on a seat. Until 2026-10-19 the bands were hips to head
-    # and a close body kept its top, which aimed the camera over people.
+    # top of the head [m]; the head looks at its middle height, or, for a band
+    # taller than the frame (a standing adult inside ~3.5 m), keeps its top in
+    # frame (2026-11-26; the waist from 2026-10-19, which cut heads off on the
+    # recalibrated neck). A kind left out keeps the packaged band; `standing`
+    # is anybody not on a seat.
     body_profiles:
       - "{'body':'standing', 'low':0.0, 'high':1.75}"
       - "{'body':'chair',    'low':0.0, 'high':1.30}"

@@ -20,6 +20,7 @@ import py_trees
 
 from mecanumbot_bt_config.blackboard import ConfiguredTimer as _ConfiguredTimer
 from mecanumbot_bt_config.blackboard import ParamsToBlackboard
+from geometry_msgs.msg import Point
 from mecanumbot_msgs.srv import SetLedStatus
 from mecanumbot_movement_behaviours.defaults import configure_accessories
 from mecanumbot_movement_behaviours.geometry import distance_xy
@@ -36,6 +37,7 @@ from mecanumbot_leading_behaviour.behaviours.defaults import (
     REQUIRED,
     TUNABLES,
 )
+from mecanumbot_leading_behaviour.behaviours.patrol import with_detours
 
 LED_SERVICE = "/mecanumbot/set_led_status"
 
@@ -76,6 +78,9 @@ RUN_STATE = {
     "patrol_current_checkpoint": 0,
     "patrol_direction": SEARCH_BACKWARDS,
     "patrol_initialized": False,
+    # Where the human was last seen, while the patrol is on its way there;
+    # None otherwise (`ManageSearchCheckpoint`).
+    "patrol_last_seen": None,
     # Handedness of the last turn made while looking for a person; the turns
     # back to the route unwind it. 0 until the robot has turned at all.
     "search_spin_sign": 0,
@@ -100,18 +105,29 @@ def split_route(node, blackboard, values):
     """
     checkpoints = list(values["Dog_checkpoints"])
     route = checkpoints[:-1]
+    patrol = with_detours(route, values["patrol_detours"], _point)
 
     blackboard.start_position = checkpoints[0]
     blackboard.target_position = checkpoints[-1]
     blackboard.Dog_checkpoints = route
     blackboard.Dog_current_checkpoint = 0
     blackboard.Dog_max_checkpoint = len(route) - 1
-    blackboard.patrol_checkpoints = list(route)
+    blackboard.patrol_checkpoints = patrol
 
     node.get_logger().info(
         f"{len(route)} route checkpoints: "
         f"{[(round(cp.x, 2), round(cp.y, 2)) for cp in route]}"
     )
+    detours = [(round(cp.x, 2), round(cp.y, 2)) for cp in patrol if cp not in route]
+    if detours:
+        node.get_logger().info(f"The search patrol also looks from {detours}, off the route")
+
+
+def _point(x, y):
+    """Build a patrol detour as the message type the route's checkpoints are."""
+    point = Point()
+    point.x, point.y, point.z = float(x), float(y), 0.0
+    return point
 
 
 class ConstantParamsToBlackboard(ParamsToBlackboard):

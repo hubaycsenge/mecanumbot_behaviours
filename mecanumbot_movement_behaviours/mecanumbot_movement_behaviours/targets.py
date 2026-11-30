@@ -18,8 +18,13 @@ TARGET = "target"
 CHECKPOINT = "checkpoint"
 PATROL = "patrol"
 LAST_CHECKPOINT = "last_checkpoint"
+# Where the human was last seen, as the recovery patrol recorded it when it
+# started (`patrol_last_seen`): a place, not a live person.
+LAST_SIGHTING = "last_sighting"
 
-TARGET_TYPES = (SUBJECT, START, TARGET, CHECKPOINT, PATROL, LAST_CHECKPOINT)
+TARGET_TYPES = (
+    SUBJECT, START, TARGET, CHECKPOINT, PATROL, LAST_CHECKPOINT, LAST_SIGHTING
+)
 
 # KeyMap fields a behaviour needs to resolve any target type.
 TARGET_FIELDS = (
@@ -29,6 +34,7 @@ TARGET_FIELDS = (
     "patrol_checkpoints",
     "current_checkpoint",
     "patrol_current_checkpoint",
+    "patrol_last_seen",
 )
 
 
@@ -65,6 +71,8 @@ def resolve_target_position(
             blackboard.get(keys.patrol_checkpoints),
             blackboard.get(keys.patrol_current_checkpoint),
         )
+    if target_type == LAST_SIGHTING:
+        return blackboard.get(keys.patrol_last_seen)
     raise ValueError(
         f"unknown target_type '{target_type}', expected one of {TARGET_TYPES}"
     )

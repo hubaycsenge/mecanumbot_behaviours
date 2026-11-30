@@ -27,6 +27,11 @@ LEADING_DEFAULTS = {
     # Attempts at "patrol, re-engage, resume" before the tree gives up and
     # unwinds to the top.
     "recover_retries": 3,
+    # Places the search patrol visits between two route checkpoints and the
+    # robot never leads anybody through -- behind a screen, say, where nobody
+    # standing on the route can be seen. `{'after': index, 'x': .., 'y': ..}`
+    # entries; see `patrol.py`. None by default: the patrol walks the route.
+    "patrol_detours": [],
     # --- pacing of the signalling ---------------------------------------------
     "thank_delay": 1.0,
     "show_turn_delay": 2.0,

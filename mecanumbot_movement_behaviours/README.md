@@ -27,7 +27,7 @@ created inside the behaviour classes, so a tree that uses one gets them.
 | `targets.py` | What a `target_type` points at, and the head pose that goes with it. |
 | `turning.py` | `SmoothTurner` plus the in-place turning behaviours. |
 | `approach.py` | `Approach`, and the checks that go with having arrived. |
-| `routes.py` | `FollowRoute` and the lost-human patrol over the same checkpoint list. |
+| `routes.py` | `FollowRoute`, `ReturnAlongRoute` and the lost-human patrol over the same checkpoint list. |
 
 ## Behaviours
 
@@ -35,12 +35,13 @@ created inside the behaviour classes, so a tree that uses one gets them.
 | --- | --- |
 | `Approach` | Navigates to a target through Nav2; `mode="exact"` drives to the point, `mode="fixed_distance"` steps the approach distance closer once, `mode="stepped"` keeps stepping (re-aimed at the human each time) until within `closeness_threshold` + `approach_arrive_margin`, at most `approach_max_steps` steps. |
 | `FollowRoute` | Leads one leg of the route — several checkpoints in a single `NavigateThroughPoses` goal, cut short when the human stops following: out of sight for `sight_timeout`, or further than the following threshold, for `check_in_grace` seconds. A checkpoint nav2 has dropped from the goal counts as passed. |
+| `ReturnAlongRoute` | `FollowRoute` driven the other way: from the checkpoint at or behind the robot back down to checkpoint 0 in one `NavigateThroughPoses` goal, every waypoint facing the one before it (`geometry.return_route_indices` / `return_route_poses`). Never stops early for the human and writes no route index; run it beside `WaitForPerson` to have a sighting cancel it. Keeps `FollowRoute`'s stall watch and one-checkpoint-at-a-time fallback. The LED and Control leading conditions' way back to a lost human (2026-11-27). |
 | `TurnToward` | Rotates in place to face a `subject` / `target` / `start` / `checkpoint` / `patrol` / `last_checkpoint`, in a chosen direction (see below). |
 | `GlanceBack` | The look over the shoulder: a slow full turn, set off towards the human's last known place and stopped by the first detection made during it. FAILURE is what starts the patrol. Looks down onto a face at the bottom of the frame, holding the turn meanwhile (`HeadLookDown`). |
 | `RelativeTurnPattern` | Attention-getting wiggle: alternating turns that end on the starting heading, beginning in the direction of the last search turn. |
 | `ScanSpin` | Spins in place looking for people, head lifted; `FindPeople` (spin until somebody is seen) and `Spin360` (one full scan) are configured subclasses. |
 | `WaitForPerson` | Interrupt half of the lost-recovery parallel: waits with a lifted head, and records whether the person turned up ahead of or behind the robot. Looks down onto a face at the bottom of the frame (`HeadLookDown`), which also holds a scan running beside it; `look_down=False` leaves that out (the LED leading tree). |
-| `ManageSearchCheckpoint` | Walks the patrol index along the route, reversing at either end; sets off towards where the human was last seen. |
+| `ManageSearchCheckpoint` | Walks the patrol index along `patrol_checkpoints` (the route, plus any places the experiment searches from off it), reversing at either end; sets off towards where the human was last seen, judged along the route. |
 | `CheckSubjectTargetSuccess` | SUCCESS when the subject is within the reached threshold of the target. |
 | `CheckRobotHasBall` | SUCCESS while `/mecanumbot/has_object` is true. |
 | `CheckRobotAtLastCheckpoint` | SUCCESS when the robot stands at the last checkpoint: within the larger of `checkpoint_reached_distance` and `route_stop_distance` of it, plus `route_end_margin`. The route index must also read "last" unless `by_index=False`; on its own the index only says where the robot is heading. |
@@ -187,14 +188,27 @@ the camera has seen anything:
   at even with no LiDAR return on it, because that is the case the LiDAR is bad
   at — a person in a chair against the wall is one return with the wall.
 
-Each thing in view is a band of heights, the whole body from the floor to the top
-of the head. The head looks at the middle height of the first one's band — the
-waist of somebody standing, a tracked person before a candidate, nearer before
-further — moved as little as it must be to keep the others in frame too. A body
-taller than the frame at its range is looked at the same way: at any tilt inside
-it the frame is full of body, and round the waist it holds the hips, hands and
-elbows. The detection gate takes any joints the network is sure of, so whatever
-part of a person that shows is enough.
+**What it frames, throughout** (2026-11-27): the body the robot expects, from the
+first of — the **tracked participant** (the first track of `people_fusion`), at any
+bearing; else the **LiDAR candidates** in view, nearest first; else the **nearest
+LiDAR return inside the wedge of a camera detection** (the camera's bearings
+shifted by `body_gaze_camera_bearing_offset_deg` and widened by
+`body_gaze_wedge_margin_deg`, read off `/mecanumbot/scan`). With none of them the
+head holds `neck_seek_pos`. The subject's remembered place, the `occluded` framing
+and the 2 m rest of 2026-11-25/26 were removed: in the stress session of
+2026-11-27 they aimed the camera above a participant standing in the open.
+
+Each body is a band of heights, from the floor to the top of the head. The head
+looks at the middle height of the first one's band, moved as little as it must be
+to keep the others in frame too. A body taller than the frame at its
+range — a standing adult inside ~3.5 m — **keeps its head in frame**, with as much
+body below as fits: at 1.5 m the frame shows 0.75–1.92 m. From 2026-10-19 to
+2026-11-26 such a body was aimed at its waist instead, after keeping the top had
+pointed the camera at the ceiling in the 2026-10-16 pilot; that was the neck
+calibration of the time (every gaze ~24° high, fixed 2026-10-21), and on the
+corrected neck the waist rule cut the head off everybody inside ~3 m and at
+2.7 m tilted the head below the driving level, so a look back did not visibly
+raise it.
 
 Until 2026-10-19 the band was hips to head and a body taller than the frame kept
 its top, because the gate then wanted a torso far away and took a face and
@@ -222,12 +236,12 @@ while it is down. The next `look("seek")` hands it back.
 | `body_gaze_frame_margin_deg` | `3` | Kept clear above and below a body in the frame. |
 | `body_gaze_min_pos` / `_max_pos` | `4.71` / `7.41` | The neck positions the gaze may command: tilts of −9.8° and +68.5°. They were `5.5` / `8.2` until the 2026-10-21 recalibration. |
 | `body_gaze_deadband` / `_min_interval` | `0.1` / `0.4` | Smallest change worth a command (`0.1` is ~3°) and the shortest time between two [s]. |
-| `body_gaze_release_delay` | `1.0` | Seconds with nothing in view before the head returns to `neck_seek_pos`. |
-| `body_gaze_subject_gate`, `body_gaze_subject_memory` | `1.0`, `10.0` | The human the tree is dealing with is looked for first: a tracked person or candidate within this many metres of where they were last placed (`FollowedSubjectTracker`) goes ahead of nearer ones, and with no candidate there, that place itself is the target. The place is believed for this many seconds. Before 2026-10-21 the head went to whichever unmapped cluster was nearest while the robot walked up to somebody else. |
+| `body_gaze_release_delay` | `1.0` | Seconds with nothing to frame before the head returns to `neck_seek_pos`. |
+| `body_gaze_camera_bearing_offset_deg`, `body_gaze_wedge_margin_deg` | `-7.5`, `4` | How a camera detection's bearings are turned into the LiDAR's frame and widened before the scan is read between them — the fusion node's `camera_bearing_offset_deg` and `wedge_margin_deg`. Keep the two in step. |
 | `body_gaze_switch_jump`, `body_gaze_switch_delay` | `0.8`, `2.0` | A body more than this many metres further off than the one the head is on is only followed once it has been the nearest for this many seconds, so a near person dropping out of the detections for a moment does not make the head nod to whatever stands behind them. A nearer body is followed at once. |
 | `body_gaze_candidate_timeout` | `0.5` | How old the `lidar_candidates` list may be [s]. |
 | `body_profiles` | standing `0.0–1.75`, chair `0.0–1.30`, bean_bag `0.0–0.75` | `{'body': kind, 'low': .., 'high': ..}` — the heights each kind of body occupies, floor to head; the head looks at the middle. |
-| `seats` | none | `{'seat': kind, 'x': .., 'y': .., 'radius': ..}` in map coordinates, optionally `'low'` / `'high'`. Lower-case `x`/`y`: `X`/`Y` is a route checkpoint. They belong to a room, so a constants file lists its own. |
+| `seats` | none | A body found on a seat is framed at that seat's height; an empty seat is not a target (it was until 2026-11-27). `{'seat': kind, 'x': .., 'y': .., 'radius': ..}` in map coordinates, optionally `'low'` / `'high'`. Lower-case `x`/`y`: `X`/`Y` is a route checkpoint. They belong to a room, so a constants file lists its own. |
 
 The neck model itself (`body_gaze.NeckModel`: 27.5° up at `6.0`, level at ~`5.05`,
 measured 2026-10-21 -- 4.7° before the head moved on its servo -- 29° per unit of
@@ -301,7 +315,7 @@ imports nothing, so most of it runs against a bare interpreter; the three
 `route_poses` tests need `geometry_msgs` and skip without it.
 
 `test/test_body_gaze.py` — 47 tests over the gaze: nearer means further up, the
-waist is mid-frame at every range, a close person is not looked over, a
+head and hips of a standing person are in frame at every range, a close person is not looked over, a
 seat means lower, a seat is looked at with no LiDAR return on it, a tracked
 person comes before a nearer candidate, and the head does not follow range noise.
 The scenes are the ones in the bags of 2026-09-30. Pure Python; the two cases

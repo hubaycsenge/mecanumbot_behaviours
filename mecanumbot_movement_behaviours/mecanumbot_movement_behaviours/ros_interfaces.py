@@ -14,11 +14,13 @@ from geometry_msgs.msg import PoseArray, PoseStamped, PoseWithCovarianceStamped,
 from nav2_msgs.action import NavigateThroughPoses, NavigateToPose
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import LaserScan
 from rclpy.time import Time
 from std_msgs.msg import Bool, Float32
 
-from mecanumbot_msgs.msg import AccessMotorCmd
+from mecanumbot_msgs.msg import AccessMotorCmd, CamPersonDetectionArray
 
+from mecanumbot_movement_behaviours.body_gaze import wedge_range as body_gaze_wedge_range
 from mecanumbot_movement_behaviours.geometry import yaw_from_quaternion
 from mecanumbot_movement_behaviours.look_down import LookDown
 
@@ -34,6 +36,10 @@ ACCESSORY_TOPIC = "/cmd_accessory_pos"
 LOW_HEAD_TOPIC = "/mecanumbot/cam_people_detections/low_head"
 # What the LiDAR sees that might be a person, in the map; see body_gaze.py.
 CANDIDATES_TOPIC = "/mecanumbot/lidar_candidates"
+# The camera's person detections (bearings, no range) and the raw scan, which
+# the gaze reads between a detection's bearings; see body_gaze.py.
+CAM_PEOPLE_TOPIC = "/mecanumbot/cam_people_detections"
+SCAN_TOPIC = "/mecanumbot/scan"
 NAV2_STATUS_TOPIC = "/navigate_to_pose/_action/status"
 NAV2_ROUTE_STATUS_TOPIC = "/navigate_through_poses/_action/status"
 
@@ -684,9 +690,62 @@ class CandidateTracker:
         self._received = now_seconds(self.node)
 
 
+class CameraWedgeTracker:
+    """
+    The camera's latest person detections, as `(bearing_a, bearing_b)` pairs.
+
+    Bearings in the camera's frame, signed, positive to the left; a stale
+    message is no detections.
+    """
+
+    def __init__(self, node, timeout=0.5):
+        self.node = node
+        self.timeout = float(timeout)
+        self._wedges = []
+        self._received = None
+        self._subscription = node.create_subscription(
+            CamPersonDetectionArray, CAM_PEOPLE_TOPIC, self._callback, 10
+        )
+
+    def wedges(self):
+        if self._received is None or now_seconds(self.node) - self._received > self.timeout:
+            return []
+        return list(self._wedges)
+
+    def _callback(self, msg):
+        self._wedges = [
+            (person.bound_angle_min.data, person.bound_angle_max.data)
+            for person in msg.people
+        ]
+        self._received = now_seconds(self.node)
+
+
+class ScanTracker:
+    """The latest LiDAR scan, or None when it is older than `timeout`."""
+
+    def __init__(self, node, timeout=0.5):
+        self.node = node
+        self.timeout = float(timeout)
+        self._scan = None
+        self._received = None
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self._subscription = node.create_subscription(
+            LaserScan, SCAN_TOPIC, self._callback, qos
+        )
+
+    def latest(self):
+        if self._received is None or now_seconds(self.node) - self._received > self.timeout:
+            return None
+        return self._scan
+
+    def _callback(self, msg):
+        self._scan = msg
+        self._received = now_seconds(self.node)
+
+
 class BodyGaze:
     """
-    Keep a seeking head at the height of the body the LiDAR expects.
+    Keep a seeking head at the height of the body the robot expects.
 
     The ROS end of `body_gaze.BodyGazeController`. One per robot, started once
     by the constants loader of a tree that wants it (`defaults.start_body_gaze`)
@@ -711,8 +770,9 @@ class BodyGaze:
         self.accessories = AccessoryCommander(node)
         self.pose = RobotPoseTracker(node)
         self.people = PeopleTracker(node, sight_timeout)
-        self.subject = FollowedSubjectTracker(node, sight_timeout)
         self.candidates = CandidateTracker(node, candidate_timeout)
+        self.camera = CameraWedgeTracker(node, candidate_timeout)
+        self.scan = ScanTracker(node, candidate_timeout)
         self._timer = node.create_timer(float(period), self._tick)
 
     @classmethod
@@ -733,18 +793,30 @@ class BodyGaze:
             return None
         return position.x, position.y, yaw
 
-    def _subject(self):
-        """Return where the human was last placed, if recently enough, or None."""
-        age, position = self.subject.age, self.subject.position
-        if age is None or position is None:
-            return None
-        if age > self.controller.settings.subject_memory:
-            return None
-        return position.x, position.y
+    def _wedges(self):
+        """Return the range of the nearest LiDAR return in each camera detection's wedge."""
+        wedges = self.camera.wedges()
+        scan = self.scan.latest() if wedges else None
+        if scan is None:
+            return []
+        settings = self.controller.settings
+        found = []
+        for bearing_a, bearing_b in wedges:
+            low = min(bearing_a, bearing_b) + settings.camera_bearing_offset - settings.wedge_margin
+            high = max(bearing_a, bearing_b) + settings.camera_bearing_offset + settings.wedge_margin
+            distance = body_gaze_wedge_range(
+                scan.ranges, scan.angle_min, scan.angle_increment, low, high,
+                settings.min_range, settings.max_range,
+            )
+            if distance is not None:
+                found.append(distance)
+        return found
 
     def _tick(self):
         if AccessoryCommander._head_mode != HEAD_SEEK or HeadLookDown.active():
             return
+        # The tracked people of the latest `people_fusion`, the participant
+        # first; an empty message clears them.
         people = []
         if self.people.has_fresh_detection():
             people = [(pose.position.x, pose.position.y) for pose in self.people.poses]
@@ -755,7 +827,7 @@ class BodyGaze:
             self.candidates.points(),
             AccessoryCommander.seek_pos,
             AccessoryCommander._last_neck_pos,
-            subject=self._subject(),
+            wedges=self._wedges(),
         )
         if pos is None:
             return
