@@ -173,8 +173,7 @@ class DogCheckInDue(py_trees.behaviour.Behaviour):
     The tree wraps it in an inverter so that "not due" is the branch that lets
     the robot keep driving; `pacing.check_in_due()` holds the rule itself, and
     this behaviour only measures the world for it -- how long since the last
-    look back, how many checkpoints since, how old the subject pose is and how
-    far away they are.
+    look back, how many checkpoints since, and how old the subject pose is.
 
     The clock starts the first time this is asked rather than when the constants
     are loaded, because leading begins with the robot face to face with its
@@ -194,7 +193,6 @@ class DogCheckInDue(py_trees.behaviour.Behaviour):
             "sight_timeout",
         )
         for key in (
-            "Dog_following_max_threshold",
             "visibility_time_threshold",
             "check_in_checkpoints_since",
         ):
@@ -208,7 +206,6 @@ class DogCheckInDue(py_trees.behaviour.Behaviour):
         self.sight_timeout = float(
             resolve(self.sight_timeout, self.blackboard, "sight_timeout")
         )
-        self.pose = RobotPoseTracker(self.node)
         self.subject = FollowedSubjectTracker(self.node, self.sight_timeout)
         self.logger.info(f"{self.name}: Setup complete")
 
@@ -221,10 +218,8 @@ class DogCheckInDue(py_trees.behaviour.Behaviour):
             checkpoints_since=self.blackboard.check_in_checkpoints_since,
             seconds_since=now - self.blackboard.check_in_last_time,
             subject_age=self.subject.age,
-            subject_distance=self._subject_distance(),
             every_checkpoints=constant(self.blackboard, "check_in_every_checkpoints"),
             interval=constant(self.blackboard, "check_in_interval"),
-            follow_threshold=self.blackboard.Dog_following_max_threshold,
             stale_after=self.blackboard.visibility_time_threshold,
         )
 
@@ -233,11 +228,6 @@ class DogCheckInDue(py_trees.behaviour.Behaviour):
             self.node.get_logger().info(f"{self.name}: looking back -- {reason}")
             return py_trees.common.Status.SUCCESS
         return py_trees.common.Status.FAILURE
-
-    def _subject_distance(self):
-        if self.pose.position is None or self.subject.position is None:
-            return None
-        return distance_xy(self.pose.position, self.subject.position)
 
 
 class DogWaitForCatchUp(py_trees.behaviour.Behaviour):

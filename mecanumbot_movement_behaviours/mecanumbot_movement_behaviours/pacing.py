@@ -3,9 +3,11 @@ When the dog looks back, and how far it drives between two look backs.
 
 A dog leading somebody does not check on them at every step, and it does not
 ignore them for the whole walk either: it looks back when enough ground has been
-covered, when enough time has passed, or when something about the human says it
-should -- they have gone quiet, or they have dropped behind. Everything else is
-walking.
+covered, when enough time has passed, or when the human has gone quiet -- not
+seen for a moment. Everything else is walking. How far behind the human is does
+not by itself call for a look back: it is judged when the robot does look back
+(`DogCheckFollowing`), and while driving it stops the leg (`FollowRoute`), after
+which the human has usually gone out of sight anyway.
 
 That decision is the pacing of the whole leading loop, so it lives here as plain
 functions: no ROS, no py_trees, no blackboard. `DogCheckInDue` measures the
@@ -23,10 +25,8 @@ def check_in_due(
     checkpoints_since,
     seconds_since,
     subject_age,
-    subject_distance,
     every_checkpoints,
     interval,
-    follow_threshold,
     stale_after,
 ):
     """
@@ -35,26 +35,21 @@ def check_in_due(
     Return `(due, reason)`, the reason being the phrase that goes in the log so
     that a run can be read back afterwards.
 
-    The three "something is wrong" conditions come first, because they are the
+    The two "something is wrong" conditions come first, because they are the
     reason to look back *now* rather than at the next checkpoint: the human was
-    never seen, was last seen longer than `stale_after` seconds ago, or stands
-    further away than `follow_threshold`. After them come the two habits, a look
-    back every `every_checkpoints` checkpoints and every `interval` seconds;
-    either counter set to zero or less switches that habit off.
+    never seen, or was last seen longer than `stale_after` seconds ago. After
+    them come the two habits, a look back every `every_checkpoints` checkpoints
+    and every `interval` seconds; either counter set to zero or less switches
+    that habit off.
 
-    `subject_distance` may be None when nothing is known about where the human
-    is, which is not by itself a reason to check -- `subject_age` already covers
-    a human who has not been seen.
+    Until 2026-11-27 a human standing further away than the following threshold
+    was a third reason; it was removed so that a look back answers only to the
+    robot not knowing where the human is, or to habit.
     """
     if subject_age is None:
         return True, "the human has not been seen at all yet"
     if stale_after is not None and subject_age > stale_after:
         return True, f"the human was last seen {subject_age:.1f} s ago"
-    if subject_distance is not None and subject_distance > follow_threshold:
-        return True, (
-            f"the human is {subject_distance:.2f} m away, "
-            f"more than the {follow_threshold:.2f} m allowed"
-        )
     if every_checkpoints > 0 and checkpoints_since >= every_checkpoints:
         return True, f"{int(checkpoints_since)} checkpoint(s) since the last look back"
     if interval > 0.0 and seconds_since >= interval:

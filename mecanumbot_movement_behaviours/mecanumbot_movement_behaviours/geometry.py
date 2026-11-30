@@ -76,6 +76,13 @@ def distance_xy(position_a, position_b):
     return math.hypot(position_b.x - position_a.x, position_b.y - position_a.y)
 
 
+def last_sighting_worth_visiting(robot_position, last_position, min_distance):
+    """Say whether the place the human was last seen is far enough to drive to."""
+    if robot_position is None or last_position is None:
+        return False
+    return distance_xy(robot_position, last_position) >= min_distance
+
+
 def closest_checkpoint_index(checkpoints, x, y):
     """Index of the checkpoint nearest to (x, y); 0 for an empty list."""
     closest_index = 0
@@ -222,6 +229,47 @@ def route_poses(checkpoints, indices, look_beyond=None):
             yaw = bearing_to(point, look_beyond)
         elif index > 0:
             yaw = bearing_to(checkpoints[index - 1], point)
+        else:
+            yaw = 0.0
+        pose = Pose()
+        pose.position.x = float(point.x)
+        pose.position.y = float(point.y)
+        pose.orientation = quaternion_from_yaw(yaw)
+        poses.append(pose)
+    return poses
+
+
+def return_route_indices(checkpoints, position):
+    """
+    Return the checkpoints back down the route from `position`, nearest first.
+
+    The way back to the start: the checkpoint at or behind the robot's place on
+    the route, then every one before it down to checkpoint 0. A robot part-way
+    along a stretch goes back to the checkpoint that stretch began at, never on
+    to the one it was heading for. Checkpoints the robot is standing on are left
+    in; the driving behaviour drops those by distance.
+    """
+    if not checkpoints:
+        return []
+    first = min(int(math.floor(route_progress(checkpoints, position))), len(checkpoints) - 1)
+    return list(range(first, -1, -1))
+
+
+def return_route_poses(checkpoints, indices):
+    """
+    Goal poses for a run back down the route through `indices`.
+
+    `route_poses` turned round: each pose faces the checkpoint before it, so the
+    robot drives the way back without stopping to turn at a waypoint. The start
+    keeps the heading the robot comes in on.
+    """
+    poses = []
+    for index in indices:
+        point = checkpoints[index]
+        if index > 0:
+            yaw = bearing_to(point, checkpoints[index - 1])
+        elif len(checkpoints) > 1:
+            yaw = bearing_to(checkpoints[1], point)
         else:
             yaw = 0.0
         pose = Pose()

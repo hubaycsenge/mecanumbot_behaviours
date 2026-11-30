@@ -53,6 +53,12 @@ MOVEMENT_DEFAULTS = {
     "full_scan_spin_speed": 0.3,
     "full_scan_timeout": 45.0,
     "full_scan_revolutions": 1.0,
+    # The patrol's first stop is where the human was last seen, unless that is
+    # closer than this to the robot already (2026-11-27). Before, the last
+    # sighting only chose which way along the route to search, so somebody
+    # who stood still off the route -- behind a screen at the start -- was
+    # never searched for from anywhere that could see them.
+    "search_last_seen_min_distance": 1.0,
     # --- looking back at the human while leading -------------------------------
     # The check-in turn is slower than either scan: it reads as looking rather
     # than casting about, and a person the robot sweeps past slowly is a person
@@ -142,7 +148,7 @@ MOVEMENT_DEFAULTS = {
     "look_down_cue_age": 0.5,
     "gripper_left_neutral": 6.83,
     "gripper_right_neutral": 3.36,
-    # --- the head following the body the LiDAR expects (body_gaze.py) ---------
+    # --- the head framing the body the robot expects (body_gaze.py) -----------
     # Only a tree that installs `start_body_gaze` as a load hook has a gaze at
     # all; in such a tree this switches it off without touching the code.
     "body_gaze_enabled": True,
@@ -170,16 +176,13 @@ MOVEMENT_DEFAULTS = {
     # whatever stands behind them.
     "body_gaze_switch_jump": 0.8,
     "body_gaze_switch_delay": 2.0,
-    # The human the tree is dealing with is looked for first: a candidate
-    # within this many metres of where they were last placed beats any nearer
-    # one, and with none there the head is aimed at that place. The place is
-    # believed for `body_gaze_subject_memory` seconds.
-    "body_gaze_subject_gate": 1.0,
-    "body_gaze_subject_memory": 10.0,
-    # With nothing in view, the head frames a standing body this many metres
-    # off (computed through the neck model, so it survives a recalibration);
-    # 0.0 keeps the fixed `neck_seek_pos`.
-    "body_gaze_rest_distance": 0.0,
+    # The camera's bearings in the LiDAR's frame, and how far each detection's
+    # wedge is widened before the gaze reads the scan in it: the fusion node's
+    # `camera_bearing_offset_deg` and `wedge_margin_deg`. The gaze frames the
+    # tracked participant, else the LiDAR candidates in view, else the nearest
+    # return in a camera detection's wedge (body_gaze.py, 2026-11-27).
+    "body_gaze_camera_bearing_offset": math.radians(-7.5),
+    "body_gaze_wedge_margin": math.radians(4.0),
     # How old the LiDAR's candidate list may be.
     "body_gaze_candidate_timeout": 0.5,
     # The band of heights [m] each kind of body occupies, floor to the top of
@@ -221,9 +224,8 @@ BODY_GAZE_SETTINGS = {
     "release_delay": "body_gaze_release_delay",
     "switch_jump": "body_gaze_switch_jump",
     "switch_delay": "body_gaze_switch_delay",
-    "subject_gate": "body_gaze_subject_gate",
-    "subject_memory": "body_gaze_subject_memory",
-    "rest_distance": "body_gaze_rest_distance",
+    "camera_bearing_offset": "body_gaze_camera_bearing_offset",
+    "wedge_margin": "body_gaze_wedge_margin",
 }
 
 
@@ -274,7 +276,8 @@ def start_body_gaze(node, blackboard, values):
         f"{seat.kind} at ({seat.x:.2f}, {seat.y:.2f})" for seat in controller.seats
     )
     node.get_logger().info(
-        "Body gaze: the seeking head follows the LiDAR's candidates within "
+        "Body gaze: the seeking head frames the participant, else the LiDAR's "
+        "candidates, else the LiDAR in a camera detection's wedge, within "
         f"{controller.settings.max_range:.1f} m; seats: {seats or 'none'}"
     )
 

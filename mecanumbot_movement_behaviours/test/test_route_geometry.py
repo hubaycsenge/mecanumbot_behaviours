@@ -21,8 +21,12 @@ import pytest
 from mecanumbot_movement_behaviours.geometry import (
     at_route_end,
     human_is_ahead_on_route,
+    last_sighting_worth_visiting,
     resume_checkpoint_index,
+    return_route_indices,
+    return_route_poses,
     route_progress,
+    yaw_from_quaternion,
 )
 
 
@@ -199,3 +203,48 @@ def test_the_larger_of_the_two_distances_is_the_one_that_counts():
     assert at_route_end(0.7, 0.7, 0.45)
     assert at_route_end(0.7, 0.45, 0.7)
     assert not at_route_end(0.71, 0.45, 0.7)
+
+
+# --- the recovery patrol's first stop (2026-11-27) ---------------------------
+#
+# The run of 2026-11-27 08:33: the human stood behind the blue screen at the
+# start, last placed at (0.64, 0.05); the robot lost them at checkpoint 2,
+# (2.92, 0.79).
+
+def test_the_last_sighting_is_driven_to_when_it_is_somewhere_else():
+    assert last_sighting_worth_visiting(Point(2.92, 0.79), Point(0.64, 0.05), 1.0)
+    assert not last_sighting_worth_visiting(Point(0.9, 0.3), Point(0.64, 0.05), 1.0)
+    assert not last_sighting_worth_visiting(Point(2.92, 0.79), None, 1.0)
+
+
+# --- the way back to the start (LED and Control, 2026-11-27) ----------------
+
+
+def test_way_back_from_mid_stretch_starts_at_the_checkpoint_behind():
+    # Part-way from checkpoint 2 to 3: back to 2, never on to 3.
+    assert return_route_indices(ROUTE, on_route(2.6)) == [2, 1, 0]
+
+
+def test_way_back_from_the_end_walks_the_whole_route():
+    assert return_route_indices(ROUTE, ROUTE[-1]) == [3, 2, 1, 0]
+
+
+def test_way_back_from_the_first_stretch_is_just_the_start():
+    assert return_route_indices(ROUTE, on_route(0.4)) == [0]
+
+
+def test_way_back_of_no_route_is_empty():
+    assert return_route_indices([], Point(0, 0)) == []
+
+
+def test_way_back_poses_face_down_the_route():
+    poses = return_route_poses(ROUTE, [2, 1, 0])
+    for pose, index in zip(poses, [2, 1, 0]):
+        assert (pose.position.x, pose.position.y) == (ROUTE[index].x, ROUTE[index].y)
+    # Checkpoint 2 faces checkpoint 1, and 1 faces the start.
+    for pose, (here, there) in zip(poses[:2], [(2, 1), (1, 0)]):
+        expected = math.atan2(ROUTE[there].y - ROUTE[here].y, ROUTE[there].x - ROUTE[here].x)
+        assert yaw_from_quaternion(pose.orientation) == pytest.approx(expected)
+    # The start keeps the heading the robot arrives on, from checkpoint 1.
+    arriving = math.atan2(ROUTE[0].y - ROUTE[1].y, ROUTE[0].x - ROUTE[1].x)
+    assert yaw_from_quaternion(poses[2].orientation) == pytest.approx(arriving)

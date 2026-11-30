@@ -218,6 +218,9 @@ class Approach(py_trees.behaviour.Behaviour):
         # Walking up to a human is stepped, and how close the robot may come to
         # one is an experiment parameter; a route target only needs a sane
         # stride and to be parked near, so it has its own pair of numbers.
+        # LAST_SIGHTING counts as a place, not a human: the stop is measured
+        # along the straight line from the robot, and the human's 1.25 m left
+        # the goal on the near side of the screen they were behind (2026-11-27).
         human = is_human(self.target_type)
         go_threshold = (
             self.blackboard.get(self.keys.approach_distance)

@@ -20,7 +20,6 @@ from mecanumbot_movement_behaviours.pacing import (
 # The shipped configuration, so the tests say what the robot actually does.
 EVERY_CHECKPOINTS = 2
 INTERVAL = 20.0
-FOLLOW_THRESHOLD = 1.5
 STALE_AFTER = 5.0
 LOOKAHEAD = 3
 
@@ -29,7 +28,6 @@ def due(
     checkpoints_since=0,
     seconds_since=0.0,
     subject_age=0.5,
-    subject_distance=1.0,
     every_checkpoints=EVERY_CHECKPOINTS,
     interval=INTERVAL,
 ):
@@ -38,10 +36,8 @@ def due(
         checkpoints_since=checkpoints_since,
         seconds_since=seconds_since,
         subject_age=subject_age,
-        subject_distance=subject_distance,
         every_checkpoints=every_checkpoints,
         interval=interval,
-        follow_threshold=FOLLOW_THRESHOLD,
         stale_after=STALE_AFTER,
     )
 
@@ -57,14 +53,11 @@ class TestCheckInDue:
         assert due(subject_age=STALE_AFTER + 0.1)[0] is True
         assert due(subject_age=STALE_AFTER - 0.1)[0] is False
 
-    def test_a_human_dropping_behind_is_checked_on(self):
-        assert due(subject_distance=FOLLOW_THRESHOLD + 0.1)[0] is True
-        assert due(subject_distance=FOLLOW_THRESHOLD - 0.1)[0] is False
-
-    def test_an_unplaceable_human_is_not_a_reason_on_its_own(self):
-        # Their age already covers a human who has not been seen; not knowing
-        # where somebody is must not, by itself, stop the robot leading.
-        assert due(subject_distance=None)[0] is False
+    def test_distance_is_not_a_reason_on_its_own(self):
+        # A human who is seen is not looked back for, however far behind:
+        # distance is judged at the look back and by the leg, not here.
+        with pytest.raises(TypeError):
+            check_in_due(0, 0.0, 0.5, 3.0, EVERY_CHECKPOINTS, INTERVAL, STALE_AFTER)
 
     def test_the_checkpoint_habit_falls_due(self):
         assert due(checkpoints_since=EVERY_CHECKPOINTS - 1)[0] is False
@@ -90,7 +83,6 @@ class TestCheckInDue:
         for kwargs in (
             {},
             {"subject_age": None},
-            {"subject_distance": FOLLOW_THRESHOLD + 1.0},
             {"checkpoints_since": EVERY_CHECKPOINTS},
             {"seconds_since": INTERVAL},
         ):

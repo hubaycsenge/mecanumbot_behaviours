@@ -15,6 +15,7 @@ from mecanumbot_movement_behaviours.ros_interfaces import (
     PeopleTracker,
     RobotPoseTracker,
     duration,
+    now_seconds,
 )
 from mecanumbot_movement_behaviours.targets import (
     LAST_CHECKPOINT,
@@ -215,6 +216,34 @@ class LevelHead(py_trees.behaviour.Behaviour):
 
     def update(self):
         self.accessories.look(HEAD_LEVEL)
+        return py_trees.common.Status.SUCCESS
+
+
+class ResetLeadPacing(py_trees.behaviour.Behaviour):
+    """
+    Restart the leg budget after a check that the human is following; SUCCESS.
+
+    In the dog-inspired tree the look back does this (`GlanceBack`). The LED and
+    Control conditions have no look back, so without it `FollowRoute` would
+    find a check-in owed after every checkpoint and drive one at a time.
+    """
+
+    def __init__(self, name="ResetLeadPacing"):
+        super().__init__(name)
+        self.blackboard = self.attach_blackboard_client(name=name)
+        LEADING_KEYS.register(
+            self.blackboard,
+            py_trees.common.Access.WRITE,
+            "checkpoints_since",
+            "last_check_in",
+        )
+
+    def setup(self, **kwargs):
+        self.node = kwargs["node"]
+
+    def update(self):
+        self.blackboard.set(LEADING_KEYS.checkpoints_since, 0)
+        self.blackboard.set(LEADING_KEYS.last_check_in, now_seconds(self.node))
         return py_trees.common.Status.SUCCESS
 
 

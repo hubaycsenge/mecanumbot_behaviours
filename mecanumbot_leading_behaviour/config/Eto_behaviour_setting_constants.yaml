@@ -30,7 +30,7 @@ bottom_up_tree_node:
     # ======================================================================
     # Tunables. Every key below used to be a constructor default or a module
     # constant in the behaviour library. A file that omits one keeps the
-    # packaged default in `behaviours/constants.py`.
+    # packaged default in the package's `defaults.py`.
     #
     # Angles are in degrees and reach the blackboard in radians, under the
     # same name without the `_deg` suffix.
@@ -75,7 +75,7 @@ bottom_up_tree_node:
     glance_revolutions: 1.0
     # A look back every so many checkpoints and every so many seconds,
     # whichever falls due first, plus straight away when the human goes out of
-    # sight or drops further than Dog_following_max_threshold.
+    # sight (visibility_time_threshold). Distance alone does not call for one.
     check_in_every_checkpoints: 1
     check_in_interval: 20.0
     check_in_grace: 2.0
@@ -131,21 +131,18 @@ bottom_up_tree_node:
     body_gaze_max_pos: 7.41
     body_gaze_deadband: 0.1  # smallest change worth a command (0.1 is ~3 deg)
     body_gaze_min_interval: 0.4  # shortest time between two commands [s]
-    body_gaze_release_delay: 1.0  # nothing in view this long -> back to neck_seek_pos [s]
+    body_gaze_release_delay: 1.0  # nothing in view this long -> back to the rest [s]
     body_gaze_switch_jump: 0.8  # a body this much further off than the one in view is another body [m]
     body_gaze_switch_delay: 2.0  # ...and is only followed after being the nearest this long [s]
     body_gaze_candidate_timeout: 0.5  # how old the LiDAR's candidate list may be [s]
-    body_gaze_subject_gate: 1.0  # a candidate this near the subject's last place is looked at first [m]
-    body_gaze_subject_memory: 30.0  # how long that place is believed [s]
-    # 30 s since 2026-11-25 (was 10): a look-back falls due 2 s after the human is
-    # last seen and turns for up to ~16 s, so with 10 s the place they were last
-    # seen was forgotten before the turn reached it; the head then fell back to the
-    # rest pose (stress sessions of 2026-11-25: look-backs 7-22 s after last seen).
-    body_gaze_rest_distance: 2.0  # nothing in view -> frame a standing body this far off [m]
-    # 2026-11-25: replaces neck_seek_pos as the gaze's rest. 2.0 m is
-    # Dog_following_max_threshold, where the human is expected to be; through the
-    # neck model it is n_pos 5.71 (+19 deg) -- the same as the recalibrated
-    # neck_seek_pos above, but computed, so it follows the next recalibration.
+    body_gaze_camera_bearing_offset_deg: -7.5  # camera -> LiDAR bearing, as the fusion node's camera_bearing_offset_deg
+    body_gaze_wedge_margin_deg: 4.0  # a camera wedge widened this much each side before the scan is read in it
+    # 2026-11-27: one rule throughout -- the head frames the tracked participant,
+    # else the LiDAR candidates in view, else the nearest LiDAR return inside a
+    # camera detection's wedge; with none, the fixed neck_seek_pos. Removed: the
+    # subject's last place (subject_gate, subject_memory), the occluded framing
+    # (occluded_after) and the occluded rest at 2 m (rest_distance), which aimed
+    # the camera above a participant standing in the open (stress session 08:54).
     LED_lead_progress_color: 2  # Colour the panels fill with as the drive progresses (green)
     LED_lead_direction: target  # target: flow towards the destination's side when it is off the heading | none: always ahead
     LED_lead_straight_band_deg: 30.0  # Destination within this of the heading counts as ahead [deg]
@@ -191,16 +188,6 @@ bottom_up_tree_node:
     trial_start_head: true
     trial_start_lidar: false
 
-    # Where the robot is parked before a trial, in the Etho_test map frame:
-    # the corner between the screen's open end and the window wall, about
-    # 0.6 m from both walls, facing into the screen's alcove (the door the
-    # subject comes in by). Read off the 2026-11-24 calibration video
-    # (2Etho_calib_20261124_092018, cams 2 and 5), so good to ~0.2 m and
-    # ~20 deg. Documentation only: no behaviour reads these, and the route
-    # below still starts at Dog_checkpoints[0].
-    robot_start_pose: "{'X':0.15, 'Y':-0.12, 'Z':0.0}"
-    robot_start_yaw_deg: 19.0
-
     # Route. [0] is the start position, [-1] is the target.
     #
     # Waypoints 3-5 moved on 2026-11-25. The route loops round the round
@@ -224,8 +211,23 @@ bottom_up_tree_node:
       - "{'X':2.46867, 'Y':4.56722, 'Z':0.0}"  # waypoint 6
       - "{'X':1.71807, 'Y':5.74686, 'Z':0.0}"  # waypoint 7
       - "{'X':0.349798, 'Y':4.26784, 'Z':0.0}"  # waypoint 8
-      - "{'X':-1.19356, 'Y':3.31065, 'Z':0.0}"  # waypoint 9
+      - "{'X':-1.40364, 'Y':3.06028, 'Z':0.0}"  # waypoint 9 (2026-11-26; was -1.19356, 3.31065)
       - "{'X':-1.66242, 'Y':3.06028, 'Z':0.0}"  # target
+
+    # Places the search patrol looks from that the route never leads through
+    # (behaviours/patrol.py): `after` is the route checkpoint it follows, x/y
+    # in lower case so it is not read as a checkpoint.
+    #
+    # 2026-11-26: behind the west screens (the bar from (-0.9, 2.9) to
+    # (0.3, 3.5) and the pieces south-west of it). Somebody standing there is
+    # hidden from the whole 8->9 leg and from waypoint 9, so the patrol, which
+    # only searched from the route, turned round at each without seeing them.
+    # Read off that day's scans: the clearest point of the pocket south-east of
+    # the bar, 0.46 m from the nearest return (further west the gaps between
+    # the bar, the pieces and the wall are under 0.35 m). Searched between
+    # waypoints 8 and 9 in either direction.
+    patrol_detours:
+      - "{'after': 8, 'x': 0.10, 'y': 2.20}"  # behind the west screens
 
     LED_start_setting:
       - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid
@@ -255,8 +257,6 @@ bottom_up_tree_node:
       - 0.5  # black solid
       - 1.5  # green fast blink
       - 0.5  # black solid
-      - 1.5  # (surplus, never read)
-      - 0.5  # (surplus, never read)
 
     LED_catch_attention_seq:
       - "{'fl':{'mode':5, 'color':7},'fr':{'mode':5, 'color':7},'bl':{'mode':5, 'color':7},'br':{'mode':5, 'color':7}}"  # yellow fast blink
@@ -296,7 +296,6 @@ bottom_up_tree_node:
       - 0.5  # gripper closed, look level
       - 0.5  # gripper open, look level
       - 0.5  # gripper open, look level
-      - 0.5  # (surplus, never read)
 
     Dog_catch_attention_seq:
       - "{'n_pos':6.0,'gl_pos':6.83,'gr_pos':3.36}"  # gripper open, look level

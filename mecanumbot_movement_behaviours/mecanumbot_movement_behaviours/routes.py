@@ -4,7 +4,8 @@ Driving a route of checkpoints, and searching that same route for a lost human.
 Three things live here, and they are all about a list of checkpoints rather than
 a single place:
 
-* `FollowRoute` -- one leg of the route as a single nav2 waypoint goal;
+* `FollowRoute` -- one leg of the route as a single nav2 waypoint goal, and
+  `ReturnAlongRoute`, the same drive back down the route to its start;
 * `WaitForPerson` / `ManageSearchCheckpoint` -- the "where did my human go"
   recovery patrol, which walks the same list backwards and forwards;
 * `CheckRobotAtLastCheckpoint` -- whether the end of it has been reached.
@@ -26,8 +27,11 @@ from mecanumbot_movement_behaviours.geometry import (
     at_route_end,
     closest_checkpoint_index,
     distance_xy,
+    last_sighting_worth_visiting,
     path_progress_sign,
     pose_to_goal,
+    return_route_indices,
+    return_route_poses,
     route_poses,
 )
 from mecanumbot_movement_behaviours.keys import DEFAULT_KEYS
@@ -287,13 +291,7 @@ class FollowRoute(py_trees.behaviour.Behaviour):
             self.node.get_logger().warn(f"{self.name}: no route checkpoints to lead to")
             return py_trees.common.Status.FAILURE
 
-        self._leg = route_leg(
-            self.blackboard.get(self.keys.current_checkpoint),
-            self._last_index(),
-            self.blackboard.get(self.keys.checkpoints_since),
-            constant(self.blackboard, "check_in_every_checkpoints"),
-            constant(self.blackboard, "route_lookahead"),
-        )
+        self._leg = self._plan_leg()
         self._step = 0
 
         # Checkpoints the robot is already standing on are not driven past, so
@@ -305,18 +303,30 @@ class FollowRoute(py_trees.behaviour.Behaviour):
             return self._leg_done("already at the end of this leg")
         return self._send(self._leg[self._step :])
 
+    def _plan_leg(self):
+        """Return the checkpoint indices this leg drives through, in order."""
+        return route_leg(
+            self.blackboard.get(self.keys.current_checkpoint),
+            self._last_index(),
+            self.blackboard.get(self.keys.checkpoints_since),
+            constant(self.blackboard, "check_in_every_checkpoints"),
+            constant(self.blackboard, "route_lookahead"),
+        )
+
+    def _poses(self, indices):
+        """Return the waypoint goal poses for `indices`."""
+        return route_poses(
+            self._checkpoints(),
+            indices,
+            look_beyond=self.blackboard.get(self.keys.target_position),
+        )
+
     def _send(self, indices):
         self._reset_stall_watch()
         self.nav2 = self.route
         self._sent_step = self._step
         self._sent_count = len(indices)
-        self.route.follow(
-            route_poses(
-                self._checkpoints(),
-                indices,
-                look_beyond=self.blackboard.get(self.keys.target_position),
-            )
-        )
+        self.route.follow(self._poses(indices))
         self.node.get_logger().info(
             f"{self.name}: leading through checkpoint(s) {indices} of "
             f"0..{self._last_index()}"
@@ -471,6 +481,44 @@ class FollowRoute(py_trees.behaviour.Behaviour):
         return py_trees.common.Status.SUCCESS
 
 
+class ReturnAlongRoute(FollowRoute):
+    """
+    Drive back down the route to its start, as one waypoint goal.
+
+    What the LED and Control conditions do when the human stops following
+    (2026-11-27, as specified by Csenge): no look back and no turning on the
+    spot, just the route walked the other way -- from the checkpoint at or
+    behind the robot down to checkpoint 0 (`return_route_indices`), every
+    waypoint facing the one before it. It is meant to run beside a
+    `WaitForPerson`, which cancels it the moment anybody is seen; SUCCESS means
+    the robot got back to the start without that happening.
+
+    Everything else is `FollowRoute`'s: checkpoints count as passed by distance
+    or when nav2 drops them, a stalled goal is treated as dropped, and a way
+    back nav2 cannot drive as waypoints is driven one checkpoint at a time.
+    It never stops early for the human (there is nobody following to wait for)
+    and writes nothing to the route index: whoever is found next is led on from
+    wherever `DogResumeLeading` places the pair.
+    """
+
+    def _plan_leg(self):
+        return return_route_indices(self._checkpoints(), self.pose.position)
+
+    def _poses(self, indices):
+        return return_route_poses(self._checkpoints(), indices)
+
+    def _lagging_reason(self):
+        return None
+
+    def _advance(self, count=True):
+        index = self._leg[self._step]
+        self._step += 1
+        self.node.get_logger().info(
+            f"{self.name}: checkpoint {index} "
+            f"{'reached' if count else 'already behind us'} on the way back"
+        )
+
+
 class CheckRobotAtLastCheckpoint(py_trees.behaviour.Behaviour):
     """
     SUCCESS when the robot stands at the last checkpoint of the route.
@@ -583,6 +631,7 @@ class WaitForPerson(py_trees.behaviour.Behaviour):
             py_trees.common.Access.WRITE,
             "patrol_direction",
             "patrol_initialized",
+            "patrol_last_seen",
         )
 
     def setup(self, **kwargs):
@@ -647,6 +696,7 @@ class WaitForPerson(py_trees.behaviour.Behaviour):
         """Note whether the person showed up ahead of or behind the robot."""
         # Next patrol re-snaps to the checkpoint nearest wherever we end up.
         self.blackboard.set(self.keys.patrol_initialized, False)
+        self.blackboard.set(self.keys.patrol_last_seen, None)
 
         checkpoints = self.blackboard.get(self.keys.checkpoints)
         person_pose = self.people.last_seen_pose
@@ -684,6 +734,23 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
     later, and patrolled forwards, away from them, checkpoint 1 to 2 to 3.
     The direction `WaitForPerson` recorded is now only the fallback for a human
     who was never placed at all.
+
+    It walks `patrol_checkpoints`, not the route: the same list unless the
+    experiment adds places to search from that it never leads through (the
+    leading trees' `patrol_detours`, 2026-11-26). Until then it indexed the
+    route and `Approach` looked the index up in the patrol list, which only
+    worked because the two were copies.
+
+    **The first stop is where the human was last seen** (2026-11-27), when
+    that is at least `search_last_seen_min_distance` from the robot: the first
+    run writes it to `patrol_last_seen` for `Approach(target_type=
+    LAST_SIGHTING)` to drive to, and the next run clears it and snaps to the
+    checkpoint nearest wherever that left the robot, without stepping on. Until
+    then the last sighting only chose the direction, so the patrol searched
+    only from the route. In the run of 2026-11-27 08:33 the human stood behind
+    the blue screen at the start the whole time -- south of it, while
+    checkpoints 0 and 1 are north of it -- and the patrol drove 0 -> 1 -> 2 -> 3
+    looking at the screen from the wrong side.
     """
 
     KEYS = DEFAULT_KEYS
@@ -697,7 +764,7 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             self.blackboard,
             py_trees.common.Access.READ,
             "checkpoints",
-            "max_checkpoint",
+            "patrol_checkpoints",
         )
         self.keys.register(
             self.blackboard,
@@ -705,7 +772,9 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             "patrol_current_checkpoint",
             "patrol_direction",
             "patrol_initialized",
+            "patrol_last_seen",
         )
+        register_param_keys(self.blackboard, "search_last_seen_min_distance")
 
     def setup(self, **kwargs):
         self.node = kwargs["node"]
@@ -720,20 +789,48 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             self.feedback_message = "waiting for AMCL pose"
             return py_trees.common.Status.RUNNING
 
+        checkpoints = self.blackboard.get(self.keys.patrol_checkpoints)
         if not self.blackboard.get(self.keys.patrol_initialized):
-            checkpoints = self.blackboard.get(self.keys.checkpoints)
             index = closest_checkpoint_index(
                 checkpoints, self.pose.position.x, self.pose.position.y
             )
             self.blackboard.set(self.keys.patrol_current_checkpoint, index)
             self.blackboard.set(self.keys.patrol_initialized, True)
+            direction = self._direction_from_last_sighting()
+            last_seen = self.subject.position
+            if last_sighting_worth_visiting(
+                self.pose.position,
+                last_seen,
+                float(constant(self.blackboard, "search_last_seen_min_distance")),
+            ):
+                self.blackboard.set(self.keys.patrol_last_seen, last_seen)
+                self.node.get_logger().info(
+                    f"{self.name}: search starts where the human was last seen, "
+                    f"x={last_seen.x:.2f} y={last_seen.y:.2f}, then "
+                    f"{direction}"
+                )
+            else:
+                self.blackboard.set(self.keys.patrol_last_seen, None)
+                self.node.get_logger().info(
+                    f"{self.name}: search starts at checkpoint {index}, {direction}"
+                )
+            return py_trees.common.Status.SUCCESS
+
+        if self._last_seen() is not None:
+            # Back from the place the human was last seen: carry on from the
+            # checkpoint nearest it, in the direction already chosen.
+            self.blackboard.set(self.keys.patrol_last_seen, None)
+            index = closest_checkpoint_index(
+                checkpoints, self.pose.position.x, self.pose.position.y
+            )
+            self.blackboard.set(self.keys.patrol_current_checkpoint, index)
             self.node.get_logger().info(
-                f"{self.name}: search starts at checkpoint {index}, "
-                f"{self._direction_from_last_sighting(checkpoints)}"
+                f"{self.name}: not where they were last seen either; "
+                f"next search checkpoint is {index}"
             )
             return py_trees.common.Status.SUCCESS
 
-        last_index = self.blackboard.get(self.keys.max_checkpoint)
+        last_index = len(checkpoints) - 1
         index = self.blackboard.get(
             self.keys.patrol_current_checkpoint
         ) + self.blackboard.get(self.keys.patrol_direction)
@@ -755,8 +852,21 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
         self.node.get_logger().info(f"{self.name}: next search checkpoint is {index}")
         return py_trees.common.Status.SUCCESS
 
-    def _direction_from_last_sighting(self, checkpoints):
-        """Point the patrol at where the human was last seen; say which way."""
+    def _last_seen(self):
+        try:
+            return self.blackboard.get(self.keys.patrol_last_seen)
+        except KeyError:
+            return None
+
+    def _direction_from_last_sighting(self):
+        """
+        Point the patrol at where the human was last seen; say which way.
+
+        Judged along the route rather than the patrol: a detour bends the
+        patrol's polyline away from where the pair walked, and the patrol
+        keeps the route's order, so forwards on one is forwards on the other.
+        """
+        checkpoints = self.blackboard.get(self.keys.checkpoints)
         last_position = self.subject.position
         if last_position is None or not checkpoints:
             direction = self.blackboard.get(self.keys.patrol_direction)
@@ -770,3 +880,31 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             f"searching {'forwards' if direction > 0 else 'backwards'}: the human "
             f"was last seen {'ahead of' if direction > 0 else 'behind'} the robot"
         )
+
+
+class PatrolToLastSighting(py_trees.behaviour.Behaviour):
+    """
+    SUCCESS while the patrol's next stop is where the human was last seen.
+
+    The guard in front of `Approach(target_type=LAST_SIGHTING)`; FAILURE sends
+    the patrol on to its checkpoint instead. See `ManageSearchCheckpoint`.
+    """
+
+    KEYS = DEFAULT_KEYS
+
+    def __init__(self, name="PatrolToLastSighting", keys=None):
+        super().__init__(name)
+        self.keys = keys or self.KEYS
+        self.blackboard = self.attach_blackboard_client(name=name)
+        self.keys.register(
+            self.blackboard, py_trees.common.Access.READ, "patrol_last_seen"
+        )
+
+    def update(self):
+        try:
+            last_seen = self.blackboard.get(self.keys.patrol_last_seen)
+        except KeyError:
+            last_seen = None
+        if last_seen is None:
+            return py_trees.common.Status.FAILURE
+        return py_trees.common.Status.SUCCESS

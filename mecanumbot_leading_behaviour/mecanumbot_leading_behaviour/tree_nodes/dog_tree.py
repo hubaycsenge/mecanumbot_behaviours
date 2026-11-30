@@ -18,8 +18,8 @@ look round, and it does not ignore its person for the whole walk either.
   the spot for a few degrees is a stop for nothing.
 * **A look back is paced, not automatic.** `DogCheckInDue` asks
   `pacing.check_in_due()`: every couple of checkpoints, every so many seconds,
-  and immediately when the human goes quiet or drops behind. Between those, the
-  robot just leads.
+  and immediately when the human goes quiet. Between those, the robot just
+  leads.
 * **The look back is a slow full turn** (`GlanceBack`), not a search spin: slow
   enough to read as looking, and slow enough for the detector to find somebody
   the robot sweeps past. It sets off towards the human's last known place, so

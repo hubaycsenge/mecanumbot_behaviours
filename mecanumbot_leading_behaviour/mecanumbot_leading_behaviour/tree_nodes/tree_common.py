@@ -10,12 +10,13 @@ recovery branch every one of them builds.
 import py_trees
 
 from mecanumbot_bt_config import tree_runner
-from mecanumbot_movement_behaviours.targets import PATROL
+from mecanumbot_movement_behaviours.targets import LAST_SIGHTING, PATROL
 from mecanumbot_movement_behaviours.turning import Spin360
 
 from mecanumbot_leading_behaviour.behaviours.route_behaviours import (
     Approach,
     ManageSearchCheckpoint,
+    PatrolToLastSighting,
     WaitForPerson,
 )
 
@@ -39,21 +40,52 @@ def build_params(yaml_path):
 
 def create_recover_lost_sequence(ID="", look_down=True):
     """
-    Search the route for a human who stopped following.
+    Search for a human who stopped following.
 
-    Scan a full circle, step to the next search checkpoint, drive there,
-    repeat.
+    Scan a full circle, step to the next search place, drive there, repeat.
     The parallel ends the moment somebody is spotted.
+
+    The first place driven to is where the human was last seen, when that is
+    far enough away (`search_last_seen_min_distance`); the route's checkpoints
+    follow. If nav2 cannot get there the patrol goes on to the checkpoints
+    rather than failing (2026-11-27). Every stop gets a full scan: the
+    no-repeat guard of 2026-11-27 (`LookedRoundHere`, 0.6 m / 60 s) was removed
+    the same day.
 
     `look_down=False` is for a condition whose head must not nod: the wait then
     never drops the head onto a face at the bottom of the frame.
     """
+    scan = Spin360(name=ID + "FullCircleScan")
+
+    # A last sighting nav2 cannot reach is not a reason to stop searching.
+    to_last_sighting = py_trees.composites.Sequence(
+        name=ID + "ToLastSightingSeq", memory=True
+    )
+    to_last_sighting.add_children(
+        [
+            PatrolToLastSighting(name=ID + "NextIsLastSighting"),
+            py_trees.decorators.FailureIsSuccess(
+                name=ID + "TryLastSighting",
+                child=Approach(
+                    name=ID + "GoToLastSighting", target_type=LAST_SIGHTING
+                ),
+            ),
+        ]
+    )
+    go_on = py_trees.composites.Selector(name=ID + "GoToSearchPlace", memory=True)
+    go_on.add_children(
+        [
+            to_last_sighting,
+            Approach(name=ID + "GoToSearchCheckpoint", target_type=PATROL),
+        ]
+    )
+
     patrol = py_trees.composites.Sequence(name=ID + "SearchSequence", memory=True)
     patrol.add_children(
         [
-            Spin360(name=ID + "FullCircleScan"),
+            scan,
             ManageSearchCheckpoint(name=ID + "UpdateSearchIndex"),
-            Approach(name=ID + "GoToSearchCheckpoint", target_type=PATROL),
+            go_on,
         ]
     )
 

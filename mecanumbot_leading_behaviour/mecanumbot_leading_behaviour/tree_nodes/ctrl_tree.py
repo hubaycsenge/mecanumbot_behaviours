@@ -1,25 +1,24 @@
 """
-Control condition: drive the route with no signalling at all.
+Control condition: the same route as the dog-inspired tree, with the least signalling.
 
-Start -> target, no gestures, no LEDs, and the neck is left where the parameter
-loader parked it (`head=None` on the turns).
+Built by `route_condition.py`, shared with the LED condition; its docstring has
+the whole loop. The robot greets the person when it finds them and thanks them
+for the ball by turning to them and showing the LED pattern (`catch_attention`,
+`thank`), as asked for on 2026-11-27. Nothing else is signalled: no lights
+while it drives, nothing at the end of the route, where it holds still until
+the ball is handed over, and no body gaze -- the head moves only to the
+search tilt while it looks for the person and back to level once they are
+found.
+
+Until 2026-11-27 it drove to the start and then straight to the last
+checkpoint with two nav2 goals, never along the route, and never looked for
+the person once the trial had started.
 """
 
-import py_trees
-
-from mecanumbot_leading_behaviour.behaviours.blackboard_managers import (
-    ConstantParamsToBlackboard,
+from mecanumbot_leading_behaviour.tree_nodes.route_condition import (
+    CONTROL,
+    create_route_condition_root,
 )
-from mecanumbot_leading_behaviour.behaviours.route_behaviours import (
-    Approach,
-    TurnToward,
-)
-from mecanumbot_movement_behaviours.targets import (
-    LAST_CHECKPOINT,
-    START,
-    TARGET,
-)
-from mecanumbot_leading_behaviour.behaviours.start_gate import WaitForTrialStart
 from mecanumbot_leading_behaviour.tree_nodes.tree_common import (
     resolve_yaml_path,
     run_tree,
@@ -36,26 +35,7 @@ def get_yaml_path():
 def create_root(yaml_path=None):
     if yaml_path is None:
         yaml_path = get_yaml_path()
-
-    root = py_trees.composites.Sequence("ROOT", memory=True)
-    root.add_children(
-        [
-            ConstantParamsToBlackboard(
-                name="LoadConstantParams",
-                yaml_path=yaml_path,
-                scripts=(),
-            ),
-            # Hold still, head at person height, until somebody is on camera
-            # (start_gate.py, trial_start.py).
-            WaitForTrialStart(name="WaitForTrialStart"),
-            TurnToward(name="TurnTowardStart", target_type=START, head=None),
-            Approach(name="ApproachStart", target_type=START),
-            TurnToward(name="TurnTowardTarget", target_type=TARGET, head=None),
-            # Stops at the last checkpoint rather than on the target itself.
-            Approach(name="ApproachTarget", target_type=LAST_CHECKPOINT),
-        ]
-    )
-    return root
+    return create_route_condition_root(CONTROL, yaml_path)
 
 
 def main(args=None):
