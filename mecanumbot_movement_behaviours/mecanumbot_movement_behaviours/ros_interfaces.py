@@ -87,12 +87,6 @@ GRIPPER_RIGHT_NEUTRAL = 3.36
 
 HEAD_SEEK = "seek"
 HEAD_LEVEL = "level"
-# A head steered by `BodyGaze` and by nothing else. Where the gaze runs in its
-# default mode it steers `HEAD_SEEK` too; a tree that wants the gaze only in
-# some movements (the dog-inspired leading tree: only while it looks back)
-# calls `BodyGaze.steer_only(HEAD_GAZE)`, and every other seeking head is then
-# the fixed `neck_seek_pos`.
-HEAD_GAZE = "gaze"
 
 
 def amcl_qos():
@@ -600,10 +594,10 @@ class AccessoryCommander:
         if where is None:
             return
         AccessoryCommander._head_mode = where
-        gaze_has_it = BodyGaze.steers(where) and self._last_neck_pos is not None
-        if gaze_has_it:
+        gaze_has_it = BodyGaze.running() and self._last_neck_pos is not None
+        if where == HEAD_SEEK and gaze_has_it:
             return
-        n_pos = self.level_pos if where == HEAD_LEVEL else self.seek_pos
+        n_pos = self.seek_pos if where == HEAD_SEEK else self.level_pos
         if self._last_neck_pos is not None and abs(self._last_neck_pos - n_pos) < 1e-3:
             return
         self.send(n_pos, keep_mode=True)
@@ -767,8 +761,6 @@ class BodyGaze:
     """
 
     _instance = None
-    # The head modes the gaze moves the head in; see `HEAD_GAZE`.
-    _steered = (HEAD_SEEK, HEAD_GAZE)
 
     def __init__(
         self, node, controller, period=0.2, sight_timeout=1.0, candidate_timeout=0.5
@@ -795,16 +787,6 @@ class BodyGaze:
         """Say whether a seeking head is being steered."""
         return cls._instance is not None
 
-    @classmethod
-    def steer_only(cls, *modes):
-        """Steer the head only in these modes (default: `HEAD_SEEK` and `HEAD_GAZE`)."""
-        cls._steered = tuple(modes)
-
-    @classmethod
-    def steers(cls, mode):
-        """Say whether a head asked for `mode` is the gaze's to move."""
-        return cls.running() and mode in cls._steered
-
     def _robot(self):
         position, yaw = self.pose.position, self.pose.yaw
         if position is None:
@@ -830,32 +812,8 @@ class BodyGaze:
                 found.append(distance)
         return found
 
-    def _view_range(self):
-        """
-        Return the nearest LiDAR return across the camera's view [m], or None.
-
-        Only asked for when the controller frames what may stand behind an
-        occluder (`body_gaze_occluder_enabled`).
-        """
-        settings = self.controller.settings
-        if not settings.occluder_enabled:
-            return None
-        scan = self.scan.latest()
-        if scan is None:
-            return None
-        half = self.controller.neck.hfov / 2.0
-        offset = settings.camera_bearing_offset
-        return body_gaze_wedge_range(
-            scan.ranges, scan.angle_min, scan.angle_increment,
-            offset - half, offset + half,
-            settings.occluder_min_range, settings.max_range,
-        )
-
     def _tick(self):
-        if (
-            not BodyGaze.steers(AccessoryCommander._head_mode)
-            or HeadLookDown.active()
-        ):
+        if AccessoryCommander._head_mode != HEAD_SEEK or HeadLookDown.active():
             return
         # The tracked people of the latest `people_fusion`, the participant
         # first; an empty message clears them.
@@ -870,7 +828,6 @@ class BodyGaze:
             AccessoryCommander.seek_pos,
             AccessoryCommander._last_neck_pos,
             wedges=self._wedges(),
-            view_range=self._view_range(),
         )
         if pos is None:
             return

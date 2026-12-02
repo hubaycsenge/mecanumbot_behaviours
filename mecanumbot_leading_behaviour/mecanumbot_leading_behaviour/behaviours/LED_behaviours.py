@@ -83,7 +83,6 @@ LED_KEYS = {
     ),
     "catch_attention": ("LED_catch_attention_seq", "LED_catch_attention_times"),
     "thank": ("LED_thank_seq", "LED_thank_times"),
-    "recognition": ("LED_recognition_seq", "LED_recognition_times"),
 }
 
 

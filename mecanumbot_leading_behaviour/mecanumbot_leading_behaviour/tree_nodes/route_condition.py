@@ -187,8 +187,7 @@ def create_lead_leg(condition):
 
 def create_led_show_target():
     """
-    The LED condition's signalling at the end of the route, as it was before
-
+    Build the LED condition's signalling at the end of the route, as it was before.
     Its last step repeats while the human stays near the target and fails when
     they are not, which ends the lead cycle and sends the robot to find them.
     """

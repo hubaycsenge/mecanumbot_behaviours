@@ -34,15 +34,6 @@ expects, taken from the first of
    has seen somebody the fusion could not place, and the nearest return
    between its two bearings says how far off they are.
 
-4. else, **only where `occluder_enabled`** (2026-12-02, the dog-inspired
-   leading tree's look back), the **nearest LiDAR return across the camera's
-   view**, plus `occluder_behind`: whoever the camera could see in that
-   direction stands at that range or beyond it, and somebody behind a screen
-   stands just behind it. The LiDAR cannot see a person behind a screen at all
-   -- the stress session's 44 frames of a participant behind an occluder were
-   29.5 % "camera aimed above" -- but it does see the screen, and the head of
-   an adult standing behind it is what shows over the top.
-
 With none of these the head goes to the fixed seeking pose. Until 2026-11-27
 the place the subject was last seen was a target too, framed as a body hidden
 behind something (`OCCLUDED`, the part from 1.0 to 1.75 m), and so was the
@@ -275,13 +266,6 @@ class GazeSettings:
     # `wedge_margin_deg`, measured on this robot.
     camera_bearing_offset: float = math.radians(-7.5)
     wedge_margin: float = math.radians(4.0)
-    # The fourth target (module docstring): off by default. Returns nearer
-    # than `occluder_min_range` [m] are the robot's own gripper or a chair leg
-    # it is about to pass, and a body is expected `occluder_behind` [m] beyond
-    # the return -- the fusion node's `obstacle_buffer_x`.
-    occluder_enabled: bool = False
-    occluder_min_range: float = 0.8
-    occluder_behind: float = 0.5
 
 
 def tilt_interval(neck, target, frame_margin):
@@ -366,7 +350,6 @@ def gaze_targets(
     neck=None,
     settings=None,
     wedges=(),
-    view_range=None,
 ):
     """
     Return what to tilt the head for, most important first.
@@ -379,9 +362,7 @@ def gaze_targets(
 
     1. the tracked participant, `people[0]`, at any bearing;
     2. the candidates in view, nearest first;
-    3. the camera detections' wedges, nearest first;
-    4. with `settings.occluder_enabled`, a standing body `occluder_behind`
-       beyond `view_range`, the nearest return across the camera's view.
+    3. the camera detections' wedges, nearest first.
 
     A body on a seat is looked for at that seat's height.
     """
@@ -436,21 +417,10 @@ def gaze_targets(
         return [target(x, y, "a LiDAR candidate", d) for d, x, y in sorted(suspected)]
 
     low, high = profiles.get(STANDING, BODY_PROFILES[STANDING])
-    in_wedges = [
+    return [
         GazeTarget(r, low, high, f"the LiDAR in a camera detection's wedge ({STANDING}) at {r:.1f} m")
         for r in sorted(wedges)
         if settings.min_range <= r <= settings.max_range
-    ]
-    if in_wedges or not settings.occluder_enabled or view_range is None:
-        return in_wedges
-    if not settings.occluder_min_range <= view_range <= settings.max_range:
-        return []
-    behind = view_range + settings.occluder_behind
-    return [
-        GazeTarget(
-            behind, low, high,
-            f"whoever stands behind the nearest return in view ({STANDING}) at {behind:.1f} m",
-        )
     ]
 
 
@@ -475,12 +445,12 @@ class BodyGazeController:
         self._followed_distance = None
         self._further_since = None
 
-    def desired(self, robot, people, candidates, wedges=(), view_range=None):
+    def desired(self, robot, people, candidates, wedges=()):
         """Return `(neck position, why)` for what is in view, or `(None, "")`."""
-        pos, why, _ = self._desired(robot, people, candidates, wedges, view_range)
+        pos, why, _ = self._desired(robot, people, candidates, wedges)
         return pos, why
 
-    def _desired(self, robot, people, candidates, wedges=(), view_range=None):
+    def _desired(self, robot, people, candidates, wedges=()):
         """Return `(neck position, why, distance of the first target)`."""
         targets = gaze_targets(
             robot,
@@ -491,7 +461,6 @@ class BodyGazeController:
             self.neck,
             self.settings,
             wedges,
-            view_range,
         )
         if not targets:
             return None, "", None
@@ -520,8 +489,7 @@ class BodyGazeController:
         return now - self._further_since < self.settings.switch_delay
 
     def update(
-        self, now, robot, people, candidates, rest_pos, current_pos, wedges=(),
-        view_range=None,
+        self, now, robot, people, candidates, rest_pos, current_pos, wedges=()
     ):
         """
         Return the neck position to command, or None.
@@ -533,9 +501,7 @@ class BodyGazeController:
         """
         if robot is None:
             return None
-        wanted, why, distance = self._desired(
-            robot, people, candidates, wedges, view_range
-        )
+        wanted, why, distance = self._desired(robot, people, candidates, wedges)
         if wanted is None:
             held = self._last_target is not None and (
                 now - self._last_target < self.settings.release_delay

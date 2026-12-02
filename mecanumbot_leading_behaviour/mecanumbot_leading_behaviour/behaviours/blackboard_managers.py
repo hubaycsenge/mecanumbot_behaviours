@@ -49,7 +49,6 @@ LED_SCRIPTS = (
     "LED_indicate_close_target",
     "LED_catch_attention",
     "LED_thank",
-    "LED_recognition",
 )
 
 GESTURE_SCRIPTS = (
@@ -263,26 +262,4 @@ class DistanceToBlackboard(py_trees.behaviour.Behaviour):
             f"d(S, T) = {subject_to_target:.2f}"
         )
         self.node.get_logger().info(f"{self.name}: {self.feedback_message}")
-        return py_trees.common.Status.SUCCESS
-
-
-class SetRouteCheckpoint(py_trees.behaviour.Behaviour):
-    """
-    Point the route index at one checkpoint, and return SUCCESS.
-
-    For a tree that walks the route without a person to resume from: the
-    Control condition commutes start -> end -> start, and after each drive back
-    the next one starts again from checkpoint `index`.
-    """
-
-    def __init__(self, name="SetRouteCheckpoint", index=0):
-        super().__init__(name)
-        self.index = int(index)
-        self.blackboard = self.attach_blackboard_client(name=name)
-        self.blackboard.register_key(
-            "Dog_current_checkpoint", access=py_trees.common.Access.WRITE
-        )
-
-    def update(self):
-        self.blackboard.Dog_current_checkpoint = self.index
         return py_trees.common.Status.SUCCESS

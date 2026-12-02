@@ -703,16 +703,6 @@ class Spin360(ScanSpin):
         )
 
 
-class _NoLookDown:
-    """Stands in for `HeadLookDown` in a turn that must not nod."""
-
-    def update(self):
-        pass
-
-    def release(self):
-        pass
-
-
 class GlanceBack(InPlaceTurn):
     """
     The look over the shoulder: a full turn, cut short by the sight of the human.
@@ -768,16 +758,12 @@ class GlanceBack(InPlaceTurn):
         timeout=None,
         sight_timeout=None,
         head=HEAD_SEEK,
-        look_down=True,
         **kwargs,
     ):
         super().__init__(name, head=head, timeout=timeout, **kwargs)
         self.spin_speed = spin_speed
         self.revolutions = revolutions
         self.sight_timeout = sight_timeout
-        # False leaves out the drop onto a face at the bottom of the frame, for
-        # a tree whose head must move only with the gaze (2026-12-02, dog tree).
-        self.use_look_down = bool(look_down)
         register_target_keys(self.blackboard, self.keys)
         self.keys.register(
             self.blackboard,
@@ -803,14 +789,10 @@ class GlanceBack(InPlaceTurn):
             resolve(self.sight_timeout, self.blackboard, "sight_timeout")
         )
         self.people = PeopleTracker(self.node, self.sight_timeout)
-        self.look_down = (
-            HeadLookDown(
-                self.node,
-                self.accessories,
-                *(constant(self.blackboard, key) for key in LOOK_DOWN_KEYS),
-            )
-            if self.use_look_down
-            else _NoLookDown()
+        self.look_down = HeadLookDown(
+            self.node,
+            self.accessories,
+            *(constant(self.blackboard, key) for key in LOOK_DOWN_KEYS),
         )
 
     def initialise(self):
@@ -872,7 +854,7 @@ class GlanceBack(InPlaceTurn):
         seen = self._seen_since_spin_started()
         if seen is None:
             self.look_down.update()
-            if self.use_look_down and HeadLookDown.active():
+            if HeadLookDown.active():
                 self.turner.brake()
                 self.feedback_message = "holding while the head looks down"
                 return py_trees.common.Status.RUNNING

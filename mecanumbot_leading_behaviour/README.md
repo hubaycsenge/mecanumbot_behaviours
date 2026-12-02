@@ -11,9 +11,9 @@ out of live in `mecanumbot_movement_behaviours` and the constants loader in
 
 | Executable                | Source file                    | Main behavior                                                                  |
 | ------------------------- | ------------------------------ | ------------------------------------------------------------------------------ |
-| `control_leading_bt_node` | `tree_nodes/ctrl_tree.py`      | Neutral condition: commutes the route start → end → start, nothing else.      |
-| `doglike_leading_bt_node` | `tree_nodes/dog_tree.py`       | Dog-style leading: a look back at every checkpoint, patrol, show at the stop.  |
-| `LED_leading_bt_node`     | `tree_nodes/LED_tree.py`       | Commutes between the person and the stop, signalling with LEDs only.           |
+| `control_leading_bt_node` | `tree_nodes/ctrl_tree.py`      | Start/target turn and approach sequence — the no-signalling control condition. |
+| `doglike_leading_bt_node` | `tree_nodes/dog_tree.py`       | Dog-style lead loop (catch attention, point, move checkpoint-by-checkpoint).   |
+| `LED_leading_bt_node`     | `tree_nodes/LED_tree.py`       | LED-driven guidance sequence with approach + near-target signalling.           |
 | `bottom_up_tree_node`     | `tree_nodes/bottom_up_tree.py` | Baseline sequence combining approach and LED indication.                       |
 | `check_route`             | `tools/route_check.py`         | Not a tree: asks Nav2's planner whether the constants file's route can be driven (node `mecanumbot_route_check`; never sends a navigation goal). |
 
@@ -96,8 +96,8 @@ What is left in `behaviours/` is this experiment:
 | --- | --- |
 | `DogBehaviourSequence` | Plays one timed accessory-gesture sequence from the blackboard. |
 | `DogCheckFollowing` | Verifies the subject is within `Dog_following_max_threshold` — asked both after a check-in glance and after a recovery patrol, to decide whether the robot has to go back to them at all. |
-| `DogCheckInDue` | SUCCESS when a look back is due — the pacing measured against `pacing.check_in_due()`. Not used by any tree since 2026-12-02: the dog tree looks back at every checkpoint. |
-| `DogWaitForCatchUp` | Stands still, head up, while a trailing human catches up; FAILURE after `check_in_catch_up_timeout` sends the robot back to fetch them. Not used by any tree since 2026-12-02. |
+| `DogCheckInDue` | SUCCESS when a look back is due — the pacing measured against `pacing.check_in_due()`. |
+| `DogWaitForCatchUp` | Stands still, head up, while a trailing human catches up; FAILURE after `check_in_catch_up_timeout` sends the robot back to fetch them. |
 | `DogResumeLeading` | After the opening seek and after every search: leads on to the first checkpoint ahead of the robot, or one further when the human is already ahead of it. |
 | `LEDBehaviourSequence` | Plays one timed LED pattern sequence from the blackboard. |
 | `LEDLeadSignal` | Keeps the lights flowing and filling for as long as a drive lasts; never finishes by itself. |
@@ -110,7 +110,6 @@ through a sequence taken from the blackboard. Supported modes:
 | `catch_attention` | `LED_catch_attention_seq` / `_times`, `Dog_catch_attention_seq` / `_times` |
 | `indicate_target` | `LED_indicate_target_seq` / `_times`, `Dog_indicate_target_seq` / `_times` |
 | `indicate_close_target` | `LED_indicate_close_target_seq` / `_times` (LED only) |
-| `recognition` | `LED_recognition_seq` / `_times` (LED only): one yellow blink on seeing the person on the way back |
 | `thank` | `LED_thank_seq` / `_times`, `Dog_thank_seq` / `_times` |
 
 ### `behaviours/blackboard_managers.py`
@@ -120,7 +119,6 @@ through a sequence taken from the blackboard. Supported modes:
 | `ConstantParamsToBlackboard` | Loads the YAML constants, reads the checkpoint list as a route, and applies the start LED setting. |
 | `ConfiguredTimer` | A `py_trees` timer whose duration is a blackboard key, looked up when the timer starts rather than when the tree is built. |
 | `DistanceToBlackboard` | Computes robot-subject, robot-target and subject-target distances plus their threshold flags. |
-| `SetRouteCheckpoint` | Points `Dog_current_checkpoint` at one checkpoint; the control tree's commute restarts from 0 with it. |
 
 The loading itself is `mecanumbot_bt_config`'s `ParamsToBlackboard`, which knows
 no key names at all — it writes whatever the file declares. What this subclass
@@ -235,7 +233,7 @@ colcon test --packages-select mecanumbot_leading_behaviour   # lint only
 
 ### Lost-subject recovery
 
-`tree_common.create_recover_lost_sequence()` builds it. Since 2026-12-02 only the LED tree uses it (and only after driving back to the start finds nobody); the dog tree has its own checkpoint patrol, described under `dog_tree.py` below, and the control tree none. It is a parallel
+`tree_common.create_recover_lost_sequence()` builds it for every tree: a parallel
 with `SuccessOnOne` policy running `WaitForPerson` against an endless patrol loop of
 `Spin360` → `ManageSearchCheckpoint` → `Approach(target_type="patrol")` (since
 2026-11-27 with the two guards described below). The robot
@@ -315,105 +313,217 @@ pair standing just past one back to it, and it did not run after the opening see
 all, so a human found part-way along the first stretch was walked back to the start.
 The same helper backs `path_progress_sign()`, which decides the patrol direction.
 
-### The three conditions (2026-12-02)
-
-Rewritten on 2026-12-02 to Csenge's specification, because the dog tree's head
-movements looked wrong and the three conditions had drifted into variants of one
-loop. All three start the same way: `WaitForTrialStart`, i.e. when the person first
-appears on the camera. Each tree's module docstring has the full logic, and what it
-replaced.
-
-| | Doglike | LED | Control (neutral) |
-| --- | --- | --- | --- |
-| start | walk up to the person, alert (turn to them, wiggle, `catch_attention` gesture) | walk up to the person, `catch_attention` on the LEDs, no turn or wiggle | nothing |
-| leading | one checkpoint at a time | the whole route to its last checkpoint, progress pattern on | the route to its last checkpoint and back, forever |
-| checking on the person | a look back at every checkpoint | none until the stop | none |
-| person lost | patrol, checkpoint by checkpoint | drive back towards the start, then the shared patrol | — |
-| at the stop | near: target, show, person, alert, repeat; else find and fetch | near: turn to them, `LEDTargetDirection`, turn to target, `indicate_target`, repeat; else `indicate_target` in place and go back | — |
-| ball | turn to them (look back if unseen), approach if far, thank | turn to them, `thank` on the panels facing them | ignored |
-| head | gaze only during look backs | fixed | fixed |
-
 ### `dog_tree.py` logic
 
-1. Load constants (starting the body gaze, and `gaze_only_in_look_backs`), wait for the trial start.
-2. **Opening**: walk up to the person (stepped, to `robot_closeness_threshold`) and
-   alert them; if they are lost on the way, look back; if that finds nobody, patrol.
-   `DogResumeLeading` then picks the first checkpoint ahead of the pair.
-3. **The loop**, with the ball first (a selector without memory: the moment
-   `has_object` is true, whatever runs is stopped):
-   - **ball**: turn to the person (a look back if nobody is in view), walk up to
-     them if they are further than `Dog_following_max_threshold`, `thank`;
-   - **at the stop** (`CheckRobotAtLastCheckpoint`): person near
-     (`CheckSubjectNearRobot`, `Dog_following_max_threshold`) → turn to the target,
-     `indicate_target`, `show_turn_delay`, turn to the person, alert; else look back
-     and reach and alert them; else patrol. Each pass of the loop plays it again;
-   - **otherwise a leg**: turn to the next checkpoint if the route bends
-     (`route_turn_min`), drive to it (`FollowRoute`, one checkpoint since
-     `check_in_every_checkpoints: 1`, never cut short for a trailing person), and look
-     back there. Found and near → next leg. Found and far → reach, alert,
-     `DogResumeLeading`. Not found → patrol, reach, alert, `DogResumeLeading`.
+The loop is built around walking and checking being different things, and the
+walking being most of it. A dog does not stop at every step to look round, and
+it does not ignore its person for the whole walk either.
 
-**The look back** is `GlanceBack(head="gaze", look_down=False)`: a slow full turn
-(`glance_spin_speed`), set off towards where the person was last seen, stopped by the
-first person seen during it, and finished facing them.
+1. Load constants.
+2. `SeekOrFind` selector — the seek-attention sequence (approach the human, face them,
+   attention wiggle, catch-attention gesture) or, on failure, lost recovery followed by
+   the same sequence. Both branches come from `create_seek_attention()`.
+3. Endless `ShowOrLeadSelector` loop:
+   - Ball reaction: if the robot has been handed the ball, recover the human, approach
+     them and play the thank gesture. It needs no look back of its own, so it stays
+     ahead of the cycle below;
+   - else `LeadOrRecoverSelector`:
+     - `LeadCycleSequence` — check in if it is time, then lead on:
+       - `LeadCheckInIfDueSelector` (`create_check_in()`): `DogCheckInDue` under an
+         inverter, so "not due" is the branch that lets the robot carry straight on
+         driving. When one *is* due:
+         - `GlanceBack` turns slowly the whole way round, setting off towards the
+           human's last known place and stopping on the first person it sees.
+           FAILURE here — and only here — means the human is lost;
+         - `DogCheckFollowing` then says whether they are close enough. If they are
+           not: `DogWaitForCatchUp` stands still and gives them
+           `check_in_catch_up_timeout` seconds, and only when that runs out does the
+           robot walk back (`create_seek_attention()`) and `DogResumeLeading` pick up
+           the route again from wherever the pair now are;
+       - `ShowOrLeadStepSelector`: once the robot stands at the last route
+         checkpoint (`CheckRobotAtLastCheckpoint`, a test of where it is, not of
+         which checkpoint it is heading for) and the human is with
+         the robot (`DogCheckFollowing`), run the show sequence: face the human,
+         `catch_attention`, `show_turn_delay`, face the target, `indicate_target`
+         (the gripper gesture). The loop replays it every cycle, which is the
+         human–target gaze alternation of dog showing (Lakatos et al. 2025 after
+         Koay et al. 2013: shown *on reaching* the target, until the person takes
+         it). Until 2026-09-21 the only trigger was the human within
+         `target_reached_threshold` of the target, which a human following behind a
+         robot parked short of the target practically never met, so the gesture
+         never played. Until 2026-10-04 the human at the target still triggered
+         it too, and the checkpoint test passed on the index alone, so the robot
+         asked for the ball from the stretch before the last checkpoint; now
+         nothing but the robot standing there does. Otherwise lead a
+         leg — turn to face the next checkpoint by the smaller angle
+         (`direction="shortest"`, head levelled, and only if the route really bends by
+         more than `route_turn_min`), then `FollowRoute`;
+     - if the check-in found nobody, the human is gone: recover and resume — patrol the
+       route until somebody is seen, then `create_seek_attention()` always walks up to
+       them and asks for their attention again, and `DogResumeLeading` picks the
+       checkpoint to lead on from. Until 2026-09-24 somebody found within
+       `Dog_following_max_threshold` was led on without being approached or alerted
+       (a `RegainOrCarryOnSelector` with `DogCheckFollowing` first); a human the robot
+       had lost got no signal that the walk was on again. Wrapped in
+       `Retry(num_failures=3)`, because the human is most likely to slip out of view
+       again during that walk up to them.
 
-**The patrol** (`create_patrol`): `ManageSearchCheckpoint(visit_last_seen=False,
-step_first=True)` picks the checkpoint one step from the one the robot stands on,
-in the direction the person was last seen along the route; the robot drives there
-and looks back with the same turn; it keeps stepping that way and turns round at
-either end of the route. `WaitForPerson(look_down=False)` runs beside it, so a
-person seen mid-turn or mid-drive stops it at once. A drive nav2 cannot make, or a
-look back that finds nobody, moves on to the next checkpoint instead of ending
-the search.
+   Every `create_seek_attention()` approach is `mode="stepped"`: steps of
+   `robot_approach_distance`, each re-aimed at the human's current position, until the
+   robot is within `robot_closeness_threshold` (+ `approach_arrive_margin`) of them,
+   at most `approach_max_steps` steps. Until 2026-09-24 it was a single
+   `fixed_distance` step, so a human 3–4 m away was called reached from 2–3 m. The LED
+   tree's recovery approach and the ball-thank approach are still single steps.
+4. The root only fails when even the patrol turns up nobody; it is then ticked again
+   from the top, which runs `SeekOrFind` before leading resumes.
 
-#### Where the head looks
+#### Leading a leg
 
-Only during a look back (the check at a checkpoint, the patrol's turns, the
-opening and stop look backs, the ball look back) does the head move with the LiDAR:
-`BodyGaze.steer_only(HEAD_GAZE)` keeps the gaze off every other movement, which
-holds `neck_seek_pos` / `neck_level_pos` (equal in both files) or plays a gesture
-script. The gaze frames **the head of an adult 1.5–2.0 m tall** — the `standing`
-band of `body_profiles` is `1.25–2.0 m` in both files — at the range the LiDAR gives:
-the tracked person, else a person-sized LiDAR candidate in view, else the LiDAR
-inside a camera detection's wedge, else, for **occlusions**, a head
-`body_gaze_occluder_behind` (0.5 m) beyond the nearest return across the camera's
-view, i.e. over the top of a screen (`mecanumbot_movement_behaviours/README.md`).
-It never nods onto low faces. Before 2026-12-02 the gaze steered the head whenever
-it was lifted (every approach, turn and wait) and framed the whole body, and the
-look-down nodded it onto faces at the bottom of the frame.
+`FollowRoute` hands Nav2 several checkpoints in one `NavigateThroughPoses` goal
+and lets it drive through them without stopping. `geometry.route_poses()`
+orients every waypoint along the route, so the robot passes each one already
+pointing where it is about to go, and the last one faces the target beyond the
+route. How long a leg is comes from `pacing.route_leg()` — as far as the
+look-back pacing allows, so the robot never plans past a check-in it is about to
+owe, and never further than `route_lookahead` checkpoints.
 
-The `seats` mechanism still works, but the band it frames on a seat is the seat's
-own profile (chair, bean bag), not a head band; neither file lists any seats now.
+Checkpoints count as driven past by distance (`checkpoint_reached_distance`)
+rather than by Nav2's own arrival, so `Dog_current_checkpoint` moves along while
+the robot drives through and does not depend on which Nav2 behaviour tree is
+loaded. A leg is cut short — with SUCCESS, not FAILURE — when the human has been
+out of sight or trailing for `check_in_grace` seconds together: stopping the
+drive is not a failure of it, and the check-in that comes next is due by exactly
+the same measurements.
 
-### `LED_tree.py` logic
+#### Pacing the look backs
 
-1. Load constants (no body gaze), wait for the trial start, walk up to the person
-   (stepped) and play `catch_attention` — no turn to them, no wiggle. If they cannot
-   be reached, the shared patrol first.
-2. **Lead**: legs of `FollowRoute(paced=False)` (up to `route_lookahead` checkpoints,
-   never cut short) to the last route checkpoint, with `LEDLeadSignal` beside each.
-3. **At the stop**, the person is checked first (`CheckSubjectNearRobot`):
-   near → turn to them, `LEDTargetDirection`, turn back to the target,
-   `indicate_target`, and again each pass; lost or far → `indicate_target` without
-   moving, then **go back**: `ReturnAlongRoute` towards checkpoint 0, lights dark,
-   beside `WaitForPerson`. The moment somebody is seen: `recognition` (one yellow
-   blink), walk up to them, `catch_attention`, `DogResumeLeading`, and lead to the
-   stop again. Back at the start with nobody seen: the shared patrol
-   (`tree_common.create_recover_lost_sequence`).
-4. **The ball**, whenever `has_object`: turn to the person (spin to find them if
-   nobody has been seen), `thank` on the panels facing them.
+`mecanumbot_movement_behaviours/pacing.py` holds the rule and imports nothing, so it can be read and
+tested on its own. A look back is due when
 
-### `ctrl_tree.py` logic
+* the human has not been seen at all, or not for `visibility_time_threshold`
+  seconds;
+* they are further away than `Dog_following_max_threshold`;
+* `check_in_every_checkpoints` checkpoints have been driven since the last one;
+* `check_in_interval` seconds have passed since the last one.
 
-Load constants (no signalling scripts required), wait for the trial start, then
-forever: route index to 0, legs of `FollowRoute(paced=False)` until the robot stands
-at the last checkpoint, `ReturnAlongRoute` to the start. No person handling, no
-LEDs, no ball reaction, no head movement.
+The first three are reasons to look back *now*; the last two are the habit.
+Either counter set to `0` switches that half of the habit off. The clock starts
+the first time `DogCheckInDue` is asked rather than when the constants load,
+because leading begins with the robot face to face with its human.
 
-`route_condition.py`, which built the LED and Control trees from one function
-(2026-11-27 to 2026-12-02), was removed.
+#### Looking back, and being lost
 
-### What the LED condition's lights show, and why
+`GlanceBack` is the check-in, and it is a different movement from a search. It
+runs at `glance_spin_speed`, slower than either scan, for two reasons at once: a
+slow turn reads as looking rather than casting about, and it gives the camera
+detector time to find a person the robot sweeps past — turning fast past
+somebody and declaring them missing is exactly how a following human gets
+treated as a lost one. It has three phases: `glance_revolutions` full turns in
+place, set off towards the bearing of the place the human was last seen (or back
+down the route towards the checkpoint the pair came from, if they have never
+been seen) so that the shoulder the robot looks over first is the one they ought
+to be behind; a ramp-down the moment somebody is detected; and a short
+correction onto their bearing, so the check-in ends face to face however far
+round the spin had got — the LiDAR detector reports people well off to the side
+of where the camera points, and a check-in that ends looking past its human is
+not one.
+
+Turning the whole way round rather than only onto the last known bearing is what
+lets a human who has stepped off the route be found at all: the check-in no
+longer assumes they are still where they were. Only detections that arrive
+*after* the spin starts count, or somebody already visible when the check-in
+falls due — the human walking behind the robot, held by the LiDAR for the whole
+leg — would end the glance on its first tick and the robot would never look
+round at all. Running out of `glance_timeout` is a failure only while the robot
+is still spinning: once the human has been seen the check-in has its answer,
+whether or not there was time left to turn onto them.
+
+Only its FAILURE starts the recovery patrol. The robot does not go hunting
+through the building for somebody it has not properly looked for yet, and a
+human who is merely two metres behind is fetched rather than searched for.
+
+#### Where the head looks while it is lifted
+
+In this tree, and in this tree only, a lifted head is not held at `neck_seek_pos`
+but pointed at the body the LiDAR says should be there
+(`mecanumbot_movement_behaviours/body_gaze.py`; its README has the mechanism).
+The camera sees 30° top to bottom from 0.23 m up, so one tilt cannot show it
+both a standing person at arm's length and somebody on a bean bag: in the runs of
+2026-09-30 the robot looked at a pair of jeans from 0.7 m and turned past a
+person on the bean bag for a minute and a half. Now the nearest thing the LiDAR
+sees in front of the camera that might be a person decides the tilt — closer
+means further up — unless it is on one of the room's `seats`, where a body is a
+sitting one and the head comes down for it. It applies to every behaviour that
+lifts the head: the scan, the wait, the look back, the turn onto the human and
+the walk up to them. The gesture scripts still move the neck themselves, and the
+head is levelled for driving as before.
+
+The `seats` in `Eto_behaviour_setting_constants.yaml` — a bean bag at
+(−0.80, 2.20) and a chair at (1.15, 3.35), map coordinates — were **read off the
+bags of 2026-09-30**, from where a seated person was seen and how high their
+shoulders came out (0.4 m and 0.95 m). They are a starting point: check them
+against the room, and move them when the furniture moves. The other map's file
+lists none.
+
+**This is a head movement the human can see.** The control tree does not have it: it
+parks the head (`head=None`) and does not install the gaze, so it still looks for
+people with one fixed tilt. The LED tree has had it since 2026-10-05, but only while
+it is **looking for the person** — the opening approach, the recovery search, the turn
+onto them and the scans at the target. It installs the gaze and its `FindPeople` scans
+ask for the seeking head; before the drive to the target `LevelHead` parks the head at
+`neck_level_pos`, and the turn onto the target levels it too, so the robot leads and
+signals with a still head. Its recovery search also leaves out the look down onto a
+low face (`look_down=False` on `WaitForPerson`), so the head does not nod: the tilt
+compensation is the only thing that moves the neck. The LED condition still has no head *gesture* — no look
+back, no alternation, no script — but its head is no longer motionless, which is a
+difference from the runs before that date. `body_gaze_enabled: false` in the constants
+file switches the gaze off in both trees.
+
+### `LED_tree.py` and `ctrl_tree.py` logic (`route_condition.py`)
+
+Since 2026-11-27 both non-dog conditions are built by one function,
+`route_condition.create_route_condition_root(condition, yaml_path)`, and walk the
+same route as the dog-inspired tree. They differ from it, and from each other, only
+in what they signal; the module docstring has the table.
+
+1. Load constants, wait for the trial start, then reach the person at the start:
+   walk up, turn to them, park the head, `catch_attention` (both conditions) — or,
+   if nobody is in view, search first (the shared patrol below).
+2. **Lead a leg** (`FollowRoute`), with `LEDLeadSignal` running beside it in the LED
+   condition and dark in Control. **No look back** — that turn is the dog-inspired
+   condition's manipulation. The leg is cut short when the human stops following
+   (`check_in_grace`), and `DogCheckFollowing` then decides whether they are lost.
+3. **Lost: back down the route to the start** (`ReturnAlongRoute`, inside
+   `FindOnWayBackOrSearch`). From wherever the human was lost — the end of the
+   route included — the robot drives the checkpoints back to checkpoint 0 as one
+   waypoint goal, each waypoint facing the one before it, with no turn on the spot.
+   `WaitForPerson` runs beside it: the moment anybody is seen the drive is
+   cancelled and the robot walks up to them, turns to them and greets them. Only
+   if it gets back to the start without seeing anybody (or nav2 cannot drive the
+   way back) does it **search**, with the shared lost-subject patrol (full turns,
+   the last sighting first, the route back and forth). Leading then resumes from
+   wherever the pair is (`DogResumeLeading`). Until 2026-11-27 losing the human
+   went straight into the patrol, whose opening full turn was effectively a look
+   back.
+4. **At the end of the route** the LED condition turns to the target, plays
+   `indicate_target`, points it out to a near person with `LEDTargetDirection` (or
+   goes to a far one and asks for attention), shows it again, and repeats while
+   they stay near the target; when they are not, the cycle fails into step 3. The
+   Control condition holds still there until the ball.
+5. **The ball comes first, always**: a selector without memory over everything
+   above, so the moment `has_object` turns true the robot turns to the person
+   (spinning to find somebody only if nobody has been seen), parks the head and
+   plays `thank` — on the panels facing them in the LED condition.
+
+The head moves only while the robot looks for the person: the body gaze tilts it
+in the LED condition, the search tilt in Control, and it is parked level
+(`LevelHead`) before every signal. Neither condition nods (`look_down=False`).
+
+Until 2026-11-27 the LED tree sent nav2 one goal straight to the last checkpoint,
+and the Control tree one to the start and one to the end, so neither walked the
+route the Doglike condition leads along.
+
+#### What the lights show, and why
 
 Until 2026-10-04 this condition blinked white, drove to the target with the LEDs dark,
 and blinked white again — every panel always the same. Against a dog-inspired condition
@@ -470,7 +580,7 @@ There are two kinds of key, and they behave differently when one is missing.
 | Timing              | `init_delay`, `visibility_time_threshold`                                                                                                                       |
 | Distance thresholds | `robot_closeness_threshold`, `target_reached_threshold`, `robot_approach_distance`                                                                              |
 | Dog condition       | `Dog_following_max_threshold`, `Dog_max_wander_allowed`, `Dog_checkpoints`                                                                                      |
-| LED scripts         | `LED_start_setting`, `LED_catch_attention_seq`/`_times`, `LED_indicate_target_seq`/`_times`, `LED_indicate_close_target_seq`/`_times`, `LED_thank_seq`/`_times`, `LED_recognition_seq`/`_times` (2026-12-02) |
+| LED scripts         | `LED_start_setting`, `LED_catch_attention_seq`/`_times`, `LED_indicate_target_seq`/`_times`, `LED_indicate_close_target_seq`/`_times`, `LED_thank_seq`/`_times` |
 | LED lead signal (LED tree only) | `LED_lead_straight`, `LED_lead_left`, `LED_lead_right` — one `{fl,fr,bl,br}` setting each |
 | Gesture scripts     | `Dog_catch_attention_seq`/`_times`, `Dog_indicate_target_seq`/`_times`, `Dog_thank_seq`/`_times`                                                                |
 

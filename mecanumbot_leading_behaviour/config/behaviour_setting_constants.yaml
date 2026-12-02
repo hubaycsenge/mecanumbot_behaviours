@@ -174,24 +174,17 @@ bottom_up_tree_node:
     look_down_cooldown: 4.0
     look_down_cue_age: 0.5
 
-    # ----- The head following the body the LiDAR expects (dog condition only) --
-    # During a look back the head is not held at neck_seek_pos but tilted to
-    # whichever height shows the body the LiDAR says should be there: nearer
-    # means further up, and a body on one of the seats below is looked for at
-    # sitting height. neck_seek_pos is where it rests with nothing in view.
-    # Since 2026-12-02 only the dog-inspired tree runs it, and only in its look
-    # backs; the LED and control trees keep a fixed head. false here switches
-    # it off, and the look back goes back to one fixed seeking pose.
+    # ----- The head following the body the LiDAR expects (dog + LED conditions) -
+    # While the head is lifted to look for or at the human it is not held at
+    # neck_seek_pos but tilted to whichever height shows the body the LiDAR
+    # says should be there: nearer means further up, and a body on one of the
+    # seats below is looked for at sitting height. neck_seek_pos is where it
+    # rests with nothing in view. The dog-inspired tree does this whenever its
+    # head is lifted, the LED tree only while it looks for the person (it parks
+    # the head at neck_level_pos to lead and to signal), and the control tree
+    # never. false here switches it off in both, and the head goes back to one
+    # fixed seeking pose.
     body_gaze_enabled: true
-    # 2026-12-02: the dog-inspired tree's gaze runs only while it looks back
-    # (and patrols), and frames where an adult's HEAD should be -- a person of
-    # 1.5-2.0 m has their head between 1.25 and 2.0 m -- rather than the whole
-    # body: the 'standing' band in body_profiles. With nothing person-like in
-    # view it frames a head body_gaze_occluder_behind m beyond the nearest
-    # LiDAR return across the camera's view, i.e. behind a screen.
-    body_gaze_occluder_enabled: true
-    body_gaze_occluder_min_range: 0.8
-    body_gaze_occluder_behind: 0.5
     body_gaze_period: 0.2            # seconds between two looks at what is in view
     body_gaze_max_range: 4.5         # bodies further off than this are not tilted for [m]
     body_gaze_view_margin_deg: 12.0  # attended to this far beyond the edge of the picture
@@ -219,7 +212,7 @@ bottom_up_tree_node:
     # recalibrated neck). A kind left out keeps the packaged band; `standing`
     # is anybody not on a seat.
     body_profiles:
-      - "{'body':'standing', 'low':1.25, 'high':2.0}"  # an adult's head (2026-12-02)
+      - "{'body':'standing', 'low':0.0, 'high':1.75}"
       - "{'body':'chair',    'low':0.0, 'high':1.30}"
       - "{'body':'bean_bag', 'low':0.0, 'high':0.75}"
     # Known places in THIS map where a body is lower than a standing one, as
@@ -346,15 +339,6 @@ bottom_up_tree_node:
       - 0.5  # black solid
       - 1.5  # pink slow blink
       - 0.5  # black wave right
-
-    # One yellow blink when the LED condition sees the person again on its way
-    # back ("recognition", 2026-12-02): solid yellow, then dark.
-    LED_recognition_seq:
-      - "{'fl':{'mode':4, 'color':7},'fr':{'mode':4, 'color':7},'bl':{'mode':4, 'color':7},'br':{'mode':4, 'color':7}}"  # yellow solid
-      - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid
-    LED_recognition_times:
-      - 0.5  # yellow solid
-      - 0.2  # black solid
 
     Dog_indicate_target_seq:
       - "{'n_pos':6.0,'gl_pos':3.19,'gr_pos':7.05}"  # gripper closed, look level
