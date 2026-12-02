@@ -120,6 +120,7 @@ class FollowRoute(py_trees.behaviour.Behaviour):
         grace=None,
         sight_timeout=None,
         keys=None,
+        paced=True,
     ):
         super().__init__(name)
         self.goal_timeout = goal_timeout
@@ -127,6 +128,9 @@ class FollowRoute(py_trees.behaviour.Behaviour):
         self.grace = grace
         self.sight_timeout = sight_timeout
         self.keys = keys or self.KEYS
+        # False: the leg ignores the look-back pacing and goes as far as
+        # `route_lookahead` allows, for a condition with no look back.
+        self.paced = bool(paced)
 
         self.blackboard = self.attach_blackboard_client(name=name)
         register_param_keys(self.blackboard)
@@ -308,8 +312,8 @@ class FollowRoute(py_trees.behaviour.Behaviour):
         return route_leg(
             self.blackboard.get(self.keys.current_checkpoint),
             self._last_index(),
-            self.blackboard.get(self.keys.checkpoints_since),
-            constant(self.blackboard, "check_in_every_checkpoints"),
+            self.blackboard.get(self.keys.checkpoints_since) if self.paced else 0,
+            constant(self.blackboard, "check_in_every_checkpoints") if self.paced else 0,
             constant(self.blackboard, "route_lookahead"),
         )
 
@@ -755,9 +759,22 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
 
     KEYS = DEFAULT_KEYS
 
-    def __init__(self, name="ManageSearchCheckpoint", keys=None):
+    def __init__(
+        self,
+        name="ManageSearchCheckpoint",
+        keys=None,
+        visit_last_seen=True,
+        step_first=False,
+    ):
         super().__init__(name)
         self.keys = keys or self.KEYS
+        # `visit_last_seen=False` searches from checkpoints only.
+        # `step_first=True` makes the first stop the checkpoint one step from
+        # the nearest in the search direction, for a tree that has just looked
+        # round where it stands (the dog-inspired tree's patrol, 2026-12-02):
+        # otherwise the patrol's first stop is the spot it is on.
+        self.visit_last_seen = bool(visit_last_seen)
+        self.step_first = bool(step_first)
 
         self.blackboard = self.attach_blackboard_client(name=name)
         self.keys.register(
@@ -798,7 +815,19 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             self.blackboard.set(self.keys.patrol_initialized, True)
             direction = self._direction_from_last_sighting()
             last_seen = self.subject.position
-            if last_sighting_worth_visiting(
+            if self.step_first:
+                self.blackboard.set(self.keys.patrol_last_seen, None)
+                nearest = index
+                index = self._step(checkpoints, nearest)
+                if index == nearest:
+                    # At the end of the route already: the step turned the
+                    # search round, so take it again the other way.
+                    index = self._step(checkpoints, nearest)
+                self.node.get_logger().info(
+                    f"{self.name}: search goes on to checkpoint {index}, {direction}"
+                )
+                return py_trees.common.Status.SUCCESS
+            if self.visit_last_seen and last_sighting_worth_visiting(
                 self.pose.position,
                 last_seen,
                 float(constant(self.blackboard, "search_last_seen_min_distance")),
@@ -830,10 +859,16 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             )
             return py_trees.common.Status.SUCCESS
 
+        index = self._step(
+            checkpoints, self.blackboard.get(self.keys.patrol_current_checkpoint)
+        )
+        self.node.get_logger().info(f"{self.name}: next search checkpoint is {index}")
+        return py_trees.common.Status.SUCCESS
+
+    def _step(self, checkpoints, current):
+        """Step one checkpoint in the patrol direction, turning at either end."""
         last_index = len(checkpoints) - 1
-        index = self.blackboard.get(
-            self.keys.patrol_current_checkpoint
-        ) + self.blackboard.get(self.keys.patrol_direction)
+        index = current + self.blackboard.get(self.keys.patrol_direction)
 
         if index <= 0:
             index = 0
@@ -849,8 +884,7 @@ class ManageSearchCheckpoint(py_trees.behaviour.Behaviour):
             )
 
         self.blackboard.set(self.keys.patrol_current_checkpoint, index)
-        self.node.get_logger().info(f"{self.name}: next search checkpoint is {index}")
-        return py_trees.common.Status.SUCCESS
+        return index
 
     def _last_seen(self):
         try:

@@ -25,6 +25,7 @@ BodyGaze = ros_interfaces.BodyGaze
 HeadLookDown = ros_interfaces.HeadLookDown
 HEAD_SEEK = ros_interfaces.HEAD_SEEK
 HEAD_LEVEL = ros_interfaces.HEAD_LEVEL
+HEAD_GAZE = ros_interfaces.HEAD_GAZE
 
 
 class _Publisher:
@@ -90,12 +91,14 @@ def node():
     AccessoryCommander._head_mode = None
     AccessoryCommander.configure(seek_pos=6.5, level_pos=6.0)
     BodyGaze._instance = None
+    BodyGaze._steered = (HEAD_SEEK, HEAD_GAZE)
     HeadLookDown._state = None
     yield _Node()
     AccessoryCommander._last_neck_pos = None
     AccessoryCommander._head_mode = None
     AccessoryCommander.configure(seek_pos=saved[0], level_pos=saved[1])
     BodyGaze._instance = None
+    BodyGaze._steered = (HEAD_SEEK, HEAD_GAZE)
     HeadLookDown._state = None
 
 
@@ -243,4 +246,37 @@ class TestWhatTakesTheHeadAway:
         head.look(HEAD_SEEK)
         lidar_sees(node, (0.8, 0.0))
         tick(node)
+        assert node.neck_commands() == [6.5]
+
+
+class TestGazeOnlyInALookBack:
+    """
+    The dog-inspired tree's head (2026-12-02): steered only while it looks back.
+
+    `BodyGaze.steer_only(HEAD_GAZE)` leaves every other seeking head at the
+    fixed `neck_seek_pos`, however near a body the LiDAR has.
+    """
+
+    def test_a_seeking_head_is_the_fixed_pose(self, node):
+        start_gaze(node)
+        BodyGaze.steer_only(HEAD_GAZE)
+        head = AccessoryCommander(node)
+        head.look(HEAD_SEEK)
+        lidar_sees(node, (1.0, 0.0))
+        tick(node)
+        tick(node)
+        assert node.neck_commands() == [6.5]
+
+    def test_the_look_back_head_follows_the_body(self, node):
+        start_gaze(node)
+        BodyGaze.steer_only(HEAD_GAZE)
+        head = AccessoryCommander(node)
+        head.look(HEAD_GAZE)
+        lidar_sees(node, (1.0, 0.0))
+        tick(node)
+        assert node.neck_commands()[0] == 6.5
+        assert node.neck_commands()[-1] > 6.5
+
+    def test_without_a_gaze_the_look_back_head_is_the_seeking_pose(self, node):
+        AccessoryCommander(node).look(HEAD_GAZE)
         assert node.neck_commands() == [6.5]

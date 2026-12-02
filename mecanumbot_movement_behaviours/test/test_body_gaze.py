@@ -459,3 +459,46 @@ class TestWedgeRange:
         assert wedge_range(ranges, 0.0, self.STEP, a, b, 0.3, 4.5) == wedge_range(
             ranges, 0.0, self.STEP, b, a, 0.3, 4.5
         ) == 2.2
+
+
+class TestBehindAnOccluder:
+    """
+    Check the fourth target (2026-12-02).
+
+    With nothing person-like in view, the head frames a head standing just
+    behind the nearest thing in front of the camera.
+    """
+
+    HEAD = {STANDING: (1.25, 2.0)}
+    ON = GazeSettings(occluder_enabled=True)
+    ROBOT = (0.0, 0.0, 0.0)
+
+    def test_off_by_default(self):
+        assert gaze_targets(self.ROBOT, [], [], [], self.HEAD, NECK, SETTINGS, (), 1.5) == []
+
+    def test_a_screen_puts_the_body_just_behind_it(self):
+        (target,) = gaze_targets(self.ROBOT, [], [], [], self.HEAD, NECK, self.ON, (), 1.5)
+        assert target.distance == pytest.approx(1.5 + self.ON.occluder_behind)
+        assert (target.low, target.high) == (1.25, 2.0)
+
+    def test_anything_person_like_comes_first(self):
+        targets = gaze_targets(self.ROBOT, [], [(3.0, 0.0)], [], self.HEAD, NECK, self.ON, (), 1.5)
+        assert [t.distance for t in targets] == [pytest.approx(3.0)]
+
+    def test_a_return_too_near_or_too_far_is_no_target(self):
+        assert gaze_targets(self.ROBOT, [], [], [], self.HEAD, NECK, self.ON, (), 0.5) == []
+        assert gaze_targets(self.ROBOT, [], [], [], self.HEAD, NECK, self.ON, (), 9.0) == []
+
+    def test_the_head_is_framed_over_the_screen(self):
+        # A 1.5-2.0 m adult 0.5 m behind a screen 1.5 m off: their head band
+        # is in the frame at the tilt the gaze chooses.
+        controller = BodyGazeController(profiles=self.HEAD, settings=self.ON)
+        pos, _ = controller.desired(self.ROBOT, [], [], view_range=1.5)
+        low, high = NECK.visible_band(pos, 2.0)
+        assert low <= 1.25 and high >= 2.0
+
+    def test_a_nearer_screen_lifts_the_head(self):
+        controller = BodyGazeController(profiles=self.HEAD, settings=self.ON)
+        near, _ = controller.desired(self.ROBOT, [], [], view_range=1.0)
+        far, _ = controller.desired(self.ROBOT, [], [], view_range=3.0)
+        assert near > far

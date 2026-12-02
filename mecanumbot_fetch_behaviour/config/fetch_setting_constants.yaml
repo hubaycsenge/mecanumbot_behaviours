@@ -145,7 +145,7 @@ fetch_bt_node:
     # ~0.36 m out. Frames at that tilt show the far wall's base just below the
     # top edge. Lower it (5.4 is +2 deg) to see nearer floor, at the cost of
     # the horizon margin.
-    fetch_head_search: 5.5
+    fetch_head_search: 4.5
     # How often the held tilt is re-sent [s].
     fetch_head_hold_resend: 2.0
     # The range the head may move in [board units]. Low (400 ticks, -53 deg)
@@ -153,7 +153,7 @@ fetch_bt_node:
     # gripped is; 3.0 was straight down at the grabbers' hinges. High is well
     # above the horizon, for a ball somebody is holding up.
     fetch_head_low: 4.0
-    fetch_head_high: 6.5
+    fetch_head_high: 4.5
     # `sweep` only: seconds for one down-and-up lap, and how often the neck is
     # commanded along it.
     fetch_head_sweep_period: 6.0
@@ -216,7 +216,7 @@ fetch_bt_node:
     # ==========================================================================
     # Where the approach parks [m]. Far enough that the ball is still in the
     # camera's view, close enough that the last move into the grabbers is short.
-    fetch_approach_stop: 0.45
+    fetch_approach_stop: 55.0
     fetch_approach_timeout: 45.0
 
     # How close the ball has to be before the grab is attempted [m]. Must be

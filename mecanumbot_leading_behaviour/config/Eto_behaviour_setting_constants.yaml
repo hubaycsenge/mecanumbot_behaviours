@@ -178,7 +178,16 @@ bottom_up_tree_node:
 
     # Kept as found: this editor does not render these.
     body_gaze_enabled: true
-    body_profiles: ['{''body'':''standing'', ''low'':0.0, ''high'':1.75}', '{''body'':''chair'',    ''low'':0.0,
+    # 2026-12-02: the dog-inspired tree's gaze runs only while it looks back
+    # (and patrols), and frames where an adult's HEAD should be -- a person of
+    # 1.5-2.0 m has their head between 1.25 and 2.0 m -- rather than the whole
+    # body: the 'standing' band in body_profiles. With nothing person-like in
+    # view it frames a head body_gaze_occluder_behind m beyond the nearest
+    # LiDAR return across the camera's view, i.e. behind a screen.
+    body_gaze_occluder_enabled: true
+    body_gaze_occluder_min_range: 0.8
+    body_gaze_occluder_behind: 0.5
+    body_profiles: ['{''body'':''standing'', ''low'':1.25, ''high'':2.0}', '{''body'':''chair'',    ''low'':0.0,
     ''high'':1.30}', '{''body'':''bean_bag'', ''low'':0.0, ''high'':0.75}']
     LED_lead_straight: ['{''fl'':{''mode'':1, ''color'':1},''fr'':{''mode'':2, ''color'':1},''bl'':{''mode'':2,
     ''color'':1},''br'':{''mode'':1, ''color'':1}}']
@@ -283,6 +292,15 @@ bottom_up_tree_node:
       - 0.5  # black solid
       - 1.5  # pink slow blink
       - 0.5  # black wave right
+
+    # One yellow blink when the LED condition sees the person again on its way
+    # back ("recognition", 2026-12-02): solid yellow, then dark.
+    LED_recognition_seq:
+      - "{'fl':{'mode':4, 'color':7},'fr':{'mode':4, 'color':7},'bl':{'mode':4, 'color':7},'br':{'mode':4, 'color':7}}"  # yellow solid
+      - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid
+    LED_recognition_times:
+      - 0.5  # yellow solid
+      - 0.2  # black solid
 
     Dog_indicate_target_seq:
       - "{'n_pos':6.0,'gl_pos':3.19,'gr_pos':7.05}"  # gripper closed, look level
