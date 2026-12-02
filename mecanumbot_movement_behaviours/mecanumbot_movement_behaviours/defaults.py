@@ -185,6 +185,13 @@ MOVEMENT_DEFAULTS = {
     "body_gaze_wedge_margin": math.radians(4.0),
     # How old the LiDAR's candidate list may be.
     "body_gaze_candidate_timeout": 0.5,
+    # The fourth gaze target (body_gaze.py, 2026-12-02): with nothing else in
+    # view, a standing body `body_gaze_occluder_behind` m beyond the nearest
+    # LiDAR return across the camera's view, ignoring returns nearer than
+    # `body_gaze_occluder_min_range`. Off unless a constants file turns it on.
+    "body_gaze_occluder_enabled": False,
+    "body_gaze_occluder_min_range": 0.8,
+    "body_gaze_occluder_behind": 0.5,
     # The band of heights [m] each kind of body occupies, floor to the top of
     # the head, as `{'body': kind, 'low': .., 'high': ..}`. Kinds a
     # file leaves out keep `body_gaze.BODY_PROFILES`.
@@ -226,6 +233,8 @@ BODY_GAZE_SETTINGS = {
     "switch_delay": "body_gaze_switch_delay",
     "camera_bearing_offset": "body_gaze_camera_bearing_offset",
     "wedge_margin": "body_gaze_wedge_margin",
+    "occluder_min_range": "body_gaze_occluder_min_range",
+    "occluder_behind": "body_gaze_occluder_behind",
 }
 
 
@@ -240,7 +249,8 @@ def build_body_gaze(values):
     from mecanumbot_movement_behaviours import body_gaze
 
     settings = body_gaze.GazeSettings(
-        **{field: float(values[key]) for field, key in BODY_GAZE_SETTINGS.items()}
+        **{field: float(values[key]) for field, key in BODY_GAZE_SETTINGS.items()},
+        occluder_enabled=bool(values["body_gaze_occluder_enabled"]),
     )
     return body_gaze.BodyGazeController(
         seats=[body_gaze.seat_from_literal(entry) for entry in values["seats"]],
@@ -277,8 +287,13 @@ def start_body_gaze(node, blackboard, values):
     )
     node.get_logger().info(
         "Body gaze: the seeking head frames the participant, else the LiDAR's "
-        "candidates, else the LiDAR in a camera detection's wedge, within "
-        f"{controller.settings.max_range:.1f} m; seats: {seats or 'none'}"
+        "candidates, else the LiDAR in a camera detection's wedge"
+        + (
+            ", else a body behind the nearest return in view"
+            if controller.settings.occluder_enabled
+            else ""
+        )
+        + f", within {controller.settings.max_range:.1f} m; seats: {seats or 'none'}"
     )
 
 
