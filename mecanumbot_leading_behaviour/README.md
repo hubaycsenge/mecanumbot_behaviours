@@ -426,7 +426,7 @@ checks whether it is followed):
 | --- | --- | --- |
 | Continuous signal | The lights run for the whole drive. | `LEDLeadSignal` |
 | Direction | The light flows ahead — from the rear tip round both sides to the front, which the diagonal strips allow — and towards the destination's side once that is more than `LED_lead_straight_band_deg` off the heading. | `LED_lead_straight` / `_left` / `_right`, `LED_lead_direction` |
-| Progress | Each panel fills with `LED_lead_progress_color`, one LED per eighth of the straight-line distance to where the robot parks. The fill never goes back. | `led_signals.progress_fill`, drawn by the Nano firmware |
+| Progress | Each panel fills with `LED_lead_progress_color`, one LED per eighth of the route, measured along the checkpoints from the first to where the robot parks at the last. The fill never goes back, and carries over from one leg to the next: until 2026-12-02 each leg re-measured the straight-line distance from its own start, so the bar emptied at every checkpoint. After the robot goes back for the person, the bar picks up from wherever they resume on the route. | `led_signals.route_fill`, drawn by the Nano firmware |
 | Conventional colour | Green for progress and arrival, yellow for attention. | the `*_seq` scripts |
 | Addressee | The thank-you lights only the half of the robot facing the person. Asking for attention uses all four panels (it was addressed too until 2026-10-05, when two yellow panels turned out to be indistinguishable from the direction signal). | `LEDBehaviourSequence(addressed=True)`, `LED_address_person` |
 

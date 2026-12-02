@@ -14,7 +14,10 @@ from mecanumbot_leading_behaviour.behaviours.led_signals import (
     STRAIGHT,
     facing_corners,
     lead_side,
+    distance_along_route,
     progress_fill,
+    route_fill,
+    route_length,
 )
 
 BAND = math.radians(30.0)
@@ -136,3 +139,49 @@ def test_a_target_on_the_edge_between_two_directions_does_not_flicker():
     just_past = math.radians(26.0)
     assert direction_corners(just_past, SPREAD) == ("fl",)
     assert direction_corners(just_past, SPREAD, previous=FRONT_CORNERS) == FRONT_CORNERS
+
+
+# --- progress along the route (2026-12-02) -----------------------------------
+
+
+class _P:
+    def __init__(self, x, y):
+        self.x, self.y = float(x), float(y)
+
+
+# An L of three 4 m stretches that doubles back: 0 -> 1 -> 2 -> 3.
+ROUTE = [_P(0, 0), _P(4, 0), _P(4, 4), _P(0, 4)]
+
+
+def test_the_route_is_measured_along_its_stretches():
+    assert route_length(ROUTE) == pytest.approx(12.0)
+
+
+def test_the_bar_does_not_empty_at_a_checkpoint():
+    # Reaching checkpoint 1 moves the route index on to 2; the fill must not
+    # drop, which it did when every leg measured its own start.
+    before = route_fill(ROUTE, 1, _P(3.9, 0.0))
+    after = route_fill(ROUTE, 2, _P(4.0, 0.1))
+    assert after >= before > 0
+
+
+def test_the_bar_grows_along_the_whole_route():
+    path = [(1, _P(1, 0)), (1, _P(3, 0)), (2, _P(4, 1)), (2, _P(4, 3)), (3, _P(3, 4)), (3, _P(1, 4))]
+    fills = [route_fill(ROUTE, index, where) for index, where in path]
+    assert fills == sorted(fills)
+    assert fills[0] < fills[-1]
+
+
+def test_a_route_that_doubles_back_is_read_by_the_stretch_being_driven():
+    # (1, 4) on the last stretch is 3 m from (4, 0) on the first, but heading
+    # for checkpoint 3 it is 11 m along the route.
+    assert distance_along_route(ROUTE, 3, _P(1, 4)) == pytest.approx(11.0)
+
+
+def test_the_bar_is_full_where_the_robot_parks_at_the_end_of_the_route():
+    assert route_fill(ROUTE, 3, _P(0.5, 4), stop_distance=0.5) == PANEL_LEDS
+
+
+def test_at_the_start_of_the_route_nothing_is_lit():
+    assert route_fill(ROUTE, 0, _P(0, 0)) == 0
+    assert route_fill(ROUTE, 1, _P(0, 0)) == 0

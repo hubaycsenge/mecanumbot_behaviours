@@ -73,6 +73,61 @@ def progress_fill(start_distance, distance, stop_distance=0.0, steps=PANEL_LEDS)
     return min(steps, int(math.floor(fraction * steps + 1e-9)))
 
 
+def _segment_length(start, end):
+    return math.hypot(end.x - start.x, end.y - start.y)
+
+
+def route_length(checkpoints):
+    """Return the length [m] of the checkpoint polyline."""
+    return sum(
+        _segment_length(checkpoints[i], checkpoints[i + 1])
+        for i in range(len(checkpoints) - 1)
+    )
+
+
+def distance_along_route(checkpoints, heading_for, position):
+    """
+    Return how far [m] along the checkpoint polyline the robot has got.
+
+    `heading_for` is the checkpoint the robot is driving to (the route index),
+    so the robot is placed on the stretch that ends there: the length of the
+    route up to the checkpoint before it, plus how far along that stretch the
+    robot projects, clamped to the stretch. Asking which stretch the robot is
+    on, rather than which stretch it is nearest, keeps a route that doubles
+    back on itself from placing the robot on the wrong one.
+    """
+    if not checkpoints or heading_for <= 0:
+        return 0.0
+    heading_for = min(int(heading_for), len(checkpoints) - 1)
+    done = route_length(checkpoints[:heading_for])
+    start, end = checkpoints[heading_for - 1], checkpoints[heading_for]
+    length = _segment_length(start, end)
+    if length == 0.0:
+        return done
+    fraction = (
+        (position.x - start.x) * (end.x - start.x)
+        + (position.y - start.y) * (end.y - start.y)
+    ) / (length * length)
+    return done + length * max(0.0, min(1.0, fraction))
+
+
+def route_fill(checkpoints, heading_for, position, stop_distance=0.0, steps=PANEL_LEDS):
+    """
+    Return how many LEDs of a panel the way along the route so far has earned.
+
+    Progress is measured along the route from its first checkpoint to its last
+    (2026-12-02), not as the straight-line distance to the last checkpoint at
+    the start of each drive: the LED tree drives the route in legs, and every
+    leg re-measured its own start, so the bar emptied at every checkpoint. A
+    winding route also made the straight line a poor measure of the way left.
+    The bar is full `stop_distance` short of the last checkpoint, where the
+    robot parks.
+    """
+    total = route_length(checkpoints)
+    along = distance_along_route(checkpoints, heading_for, position)
+    return progress_fill(total, total - along, stop_distance, steps)
+
+
 def lead_side(relative_bearing, band, previous=STRAIGHT):
     """
     Return which way the light should flow for a destination at this bearing.

@@ -39,7 +39,7 @@ from mecanumbot_leading_behaviour.behaviours.led_signals import (
     direction_corners,
     facing_corners,
     lead_side,
-    progress_fill,
+    route_fill,
 )
 
 LED_SERVICE = "/mecanumbot/set_led_status"
@@ -303,8 +303,12 @@ class LEDLeadSignal(py_trees.behaviour.Behaviour):
     while the destination is ahead, and towards its side once it is more than
     `LED_lead_straight_band` off the robot's heading (`LED_lead_direction:
     none` keeps it flowing ahead throughout). And the panels *fill* with
-    `LED_lead_progress_color`, one LED per eighth of the way driven, so how far
-    there is to go can be read at any moment rather than only when it changes.
+    `LED_lead_progress_color`, one LED per eighth of the route from its first
+    checkpoint to its last (`route_fill`), so how far there is to go can be read
+    at any moment rather than only when it changes. Measured along the route,
+    the fill carries over from one leg to the next; until 2026-12-02 each leg
+    measured its own straight-line start, and the bar emptied at every
+    checkpoint.
 
     The behaviour never finishes by itself -- it is the companion of a drive in
     a parallel, and ends when the drive does. The LED controller holds a
@@ -338,7 +342,6 @@ class LEDLeadSignal(py_trees.behaviour.Behaviour):
         self.band = float(constant(self.blackboard, "LED_lead_straight_band"))
         self.progress_color = int(constant(self.blackboard, "LED_lead_progress_color"))
         self.stop_distance = float(constant(self.blackboard, "route_stop_distance"))
-        self.start_distance = None
         self.side = STRAIGHT
         self.fill = 0
         self.shown = None
@@ -352,12 +355,14 @@ class LEDLeadSignal(py_trees.behaviour.Behaviour):
             self.feedback_message = "waiting for a pose and a destination"
             return py_trees.common.Status.RUNNING
 
-        distance = distance_xy(self.pose.position, destination)
-        if self.start_distance is None:
-            self.start_distance = distance
         self.fill = max(
             self.fill,
-            progress_fill(self.start_distance, distance, self.stop_distance),
+            route_fill(
+                self.blackboard.get(LEADING_KEYS.checkpoints),
+                self.blackboard.get(LEADING_KEYS.current_checkpoint),
+                self.pose.position,
+                self.stop_distance,
+            ),
         )
         if self.direction != DIRECTION_NONE:
             self.side = lead_side(
