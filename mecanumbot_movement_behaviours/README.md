@@ -34,14 +34,14 @@ created inside the behaviour classes, so a tree that uses one gets them.
 | Behaviour | Role |
 | --- | --- |
 | `Approach` | Navigates to a target through Nav2; `mode="exact"` drives to the point, `mode="fixed_distance"` steps the approach distance closer once, `mode="stepped"` keeps stepping (re-aimed at the human each time) until within `closeness_threshold` + `approach_arrive_margin`, at most `approach_max_steps` steps. |
-| `FollowRoute` | Leads one leg of the route — several checkpoints in a single `NavigateThroughPoses` goal, cut short when the human stops following: out of sight for `sight_timeout`, or further than the following threshold, for `check_in_grace` seconds. A checkpoint nav2 has dropped from the goal counts as passed. |
+| `FollowRoute` | Leads one leg of the route — several checkpoints in a single `NavigateThroughPoses` goal, cut short when the human stops following: out of sight for `sight_timeout`, or further than the following threshold, for `check_in_grace` seconds (`grace=float('inf')` never cuts it). A checkpoint nav2 has dropped from the goal counts as passed. `paced=False` ignores the look-back pacing: the leg is as long as `route_lookahead` allows. |
 | `ReturnAlongRoute` | `FollowRoute` driven the other way: from the checkpoint at or behind the robot back down to checkpoint 0 in one `NavigateThroughPoses` goal, every waypoint facing the one before it (`geometry.return_route_indices` / `return_route_poses`). Never stops early for the human and writes no route index; run it beside `WaitForPerson` to have a sighting cancel it. Keeps `FollowRoute`'s stall watch and one-checkpoint-at-a-time fallback. The LED and Control leading conditions' way back to a lost human (2026-11-27). |
 | `TurnToward` | Rotates in place to face a `subject` / `target` / `start` / `checkpoint` / `patrol` / `last_checkpoint`, in a chosen direction (see below). |
-| `GlanceBack` | The look over the shoulder: a slow full turn, set off towards the human's last known place and stopped by the first detection made during it. FAILURE is what starts the patrol. Looks down onto a face at the bottom of the frame, holding the turn meanwhile (`HeadLookDown`). |
+| `GlanceBack` | The look over the shoulder: a slow full turn, set off towards the human's last known place and stopped by the first detection made during it. FAILURE is what starts the patrol. Looks down onto a face at the bottom of the frame, holding the turn meanwhile (`HeadLookDown`), unless `look_down=False`. |
 | `RelativeTurnPattern` | Attention-getting wiggle: alternating turns that end on the starting heading, beginning in the direction of the last search turn. |
 | `ScanSpin` | Spins in place looking for people, head lifted; `FindPeople` (spin until somebody is seen) and `Spin360` (one full scan) are configured subclasses. |
 | `WaitForPerson` | Interrupt half of the lost-recovery parallel: waits with a lifted head, and records whether the person turned up ahead of or behind the robot. Looks down onto a face at the bottom of the frame (`HeadLookDown`), which also holds a scan running beside it; `look_down=False` leaves that out (the LED leading tree). |
-| `ManageSearchCheckpoint` | Walks the patrol index along `patrol_checkpoints` (the route, plus any places the experiment searches from off it), reversing at either end; sets off towards where the human was last seen, judged along the route. |
+| `ManageSearchCheckpoint` | Walks the patrol index along `patrol_checkpoints` (the route, plus any places the experiment searches from off it), reversing at either end; sets off towards where the human was last seen, judged along the route. `visit_last_seen=False` never drives to the last sighting; `step_first=True` makes the first stop one checkpoint on from the nearest, for a tree that has just looked round where it stands. |
 | `CheckSubjectTargetSuccess` | SUCCESS when the subject is within the reached threshold of the target. |
 | `CheckRobotHasBall` | SUCCESS while `/mecanumbot/has_object` is true. |
 | `CheckRobotAtLastCheckpoint` | SUCCESS when the robot stands at the last checkpoint: within the larger of `checkpoint_reached_distance` and `route_stop_distance` of it, plus `route_end_margin`. The route index must also read "last" unless `by_index=False`; on its own the index only says where the robot is heading. |
@@ -198,6 +198,17 @@ head holds `neck_seek_pos`. The subject's remembered place, the `occluded` frami
 and the 2 m rest of 2026-11-25/26 were removed: in the stress session of
 2026-11-27 they aimed the camera above a participant standing in the open.
 
+**A fourth target, off unless a constants file turns it on**
+(`body_gaze_occluder_enabled`, 2026-12-02; the leading files do): with none of the
+three, a standing body `body_gaze_occluder_behind` m beyond the **nearest LiDAR
+return across the camera's view** (ignoring returns nearer than
+`body_gaze_occluder_min_range`). Anybody the camera could see in that direction
+stands at that range or beyond, and somebody behind a screen -- whom the LiDAR
+cannot see at all -- stands just behind it, with their head over its top. In the
+stress session a participant behind an occluder was "camera aimed above" in 29.5 %
+of the frames they were in front of the robot. Unlike the removed `occluded`
+framing it is about what is in front of the camera now, not where the subject was.
+
 Each body is a band of heights, from the floor to the top of the head. The head
 looks at the middle height of the first one's band, moved as little as it must be
 to keep the others in frame too. A body taller than the frame at its
@@ -227,6 +238,14 @@ and none of them needs to know it exists: `look("level")`; any direct
 `send()`, which is how the gesture scripts move the neck; and the look-down
 while it is down. The next `look("seek")` hands it back.
 
+**`HEAD_GAZE`** (`"gaze"`, 2026-12-02) is a head the gaze steers and nothing else.
+By default the gaze steers both `"seek"` and `"gaze"`; a tree that wants it in
+one movement only calls `BodyGaze.steer_only(HEAD_GAZE)`, and then every
+`look("seek")` is the fixed `neck_seek_pos` again. The dog-inspired leading tree
+does this, and asks for `HEAD_GAZE` only in its look backs (`GlanceBack(head="gaze")`),
+so its head moves with the LiDAR only while it turns to find the person. Without a
+gaze running, `look("gaze")` is `neck_seek_pos`.
+
 | YAML key | Default | |
 | --- | --- | --- |
 | `body_gaze_enabled` | `true` | Only read by a tree that installs the hook; `false` goes back to one fixed seeking pose. |
@@ -240,7 +259,9 @@ while it is down. The next `look("seek")` hands it back.
 | `body_gaze_camera_bearing_offset_deg`, `body_gaze_wedge_margin_deg` | `-7.5`, `4` | How a camera detection's bearings are turned into the LiDAR's frame and widened before the scan is read between them — the fusion node's `camera_bearing_offset_deg` and `wedge_margin_deg`. Keep the two in step. |
 | `body_gaze_switch_jump`, `body_gaze_switch_delay` | `0.8`, `2.0` | A body more than this many metres further off than the one the head is on is only followed once it has been the nearest for this many seconds, so a near person dropping out of the detections for a moment does not make the head nod to whatever stands behind them. A nearer body is followed at once. |
 | `body_gaze_candidate_timeout` | `0.5` | How old the `lidar_candidates` list may be [s]. |
-| `body_profiles` | standing `0.0–1.75`, chair `0.0–1.30`, bean_bag `0.0–0.75` | `{'body': kind, 'low': .., 'high': ..}` — the heights each kind of body occupies, floor to head; the head looks at the middle. |
+| `body_gaze_occluder_enabled` | `false` | The fourth target above: a body just behind the nearest return in the camera's view. |
+| `body_gaze_occluder_min_range`, `body_gaze_occluder_behind` | `0.8`, `0.5` | Returns nearer than this [m] are not an occluder; the body is expected this far [m] behind the return (the fusion node's `obstacle_buffer_x`). |
+| `body_profiles` | standing `0.0–1.75`, chair `0.0–1.30`, bean_bag `0.0–0.75` | `{'body': kind, 'low': .., 'high': ..}` — the heights each kind of body occupies, floor to head; the head looks at the middle. Both leading files set standing to `1.25–2.0` since 2026-12-02: the head of an adult 1.5–2.0 m tall, which is what the look back frames. |
 | `seats` | none | A body found on a seat is framed at that seat's height; an empty seat is not a target (it was until 2026-11-27). `{'seat': kind, 'x': .., 'y': .., 'radius': ..}` in map coordinates, optionally `'low'` / `'high'`. Lower-case `x`/`y`: `X`/`Y` is a route checkpoint. They belong to a room, so a constants file lists its own. |
 
 The neck model itself (`body_gaze.NeckModel`: 27.5° up at `6.0`, level at ~`5.05`,
@@ -255,10 +276,9 @@ sequences move between the same values.
 
 Behaviours pick the pose from their target type (`head="seek"` / `"level"`), so
 the head stays lifted for the whole seeking phase rather than flicking up for a
-moment. `head=None` leaves the neck untouched — the control tree passes that so its
-comparison condition carries no head movement at all. The LED tree carries no head
-gestures either, but since 2026-10-05 it runs the body gaze while it looks for the
-person.
+moment. `head=None` leaves the neck untouched. Since 2026-12-02 neither the LED
+nor the control leading tree runs a body gaze (the LED tree did from 2026-10-05),
+and the dog-inspired one steers the head with it only while it looks back.
 
 ## Tunables
 
@@ -314,15 +334,15 @@ the wiggle's sweep pattern. `pacing.py`
 imports nothing, so most of it runs against a bare interpreter; the three
 `route_poses` tests need `geometry_msgs` and skip without it.
 
-`test/test_body_gaze.py` — 47 tests over the gaze: nearer means further up, the
+`test/test_body_gaze.py` — 53 tests over the gaze (six for the occluder target): nearer means further up, the
 head and hips of a standing person are in frame at every range, a close person is not looked over, a
 seat means lower, a seat is looked at with no LiDAR return on it, a tracked
 person comes before a nearer candidate, and the head does not follow range noise.
 The scenes are the ones in the bags of 2026-09-30. Pure Python; the two cases
 that read the shipped leading constants skip without `mecanumbot_bt_config`.
 
-`test/test_head_modes.py` — 13 tests over who has the neck: the gaze only
-steers a seeking head, a gesture script or a route turn takes it away, the next
+`test/test_head_modes.py` — 16 tests over who has the neck: the gaze only
+steers a seeking head (or, after `steer_only(HEAD_GAZE)`, only a look-back head), a gesture script or a route turn takes it away, the next
 seeking behaviour gets it back, and the look-down holds the gaze off. The node
 is a fake; needs `rclpy` for the message types only.
 
