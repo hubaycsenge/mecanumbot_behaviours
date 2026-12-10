@@ -330,8 +330,9 @@ replaced.
 | checking on the person | a look back at every checkpoint | none until the stop | none |
 | person lost | patrol, checkpoint by checkpoint | drive back towards the start, then the shared patrol | — |
 | at the stop | near: target, show, person, alert, repeat; else find and fetch | near: turn to them, `LEDTargetDirection`, turn to target, `indicate_target`, repeat; else `indicate_target` in place and go back | — |
-| ball | turn to them (look back if unseen), approach if far, thank | turn to them, `thank` on the panels facing them | ignored |
-| head | gaze only during look backs | fixed | fixed |
+| ball | grip it and hold it; turn to them (look back, then patrol, if unseen), approach if far, face them, nod `thank` at them; keep trying until it has | turn to them, `thank` on the panels facing them | ignored |
+| head | gaze during look backs and the ball reaction | fixed | fixed |
+| grabbers | neutral (open) until the ball, then closed and held | closed from loading to the end | neutral |
 
 ### `dog_tree.py` logic
 
@@ -341,8 +342,16 @@ replaced.
    `DogResumeLeading` then picks the first checkpoint ahead of the pair.
 3. **The loop**, with the ball first (a selector without memory: the moment
    `has_object` is true, whatever runs is stopped):
-   - **ball**: turn to the person (a look back if nobody is in view), walk up to
-     them if they are further than `Dog_following_max_threshold`, `thank`;
+   - **ball**: close the grabbers on it (`HoldGrabbers`, `ball_grip_left` /
+     `ball_grip_right`) and keep them closed for the rest of the run -- every
+     later gesture and head move included (`AccessoryCommander.hold_grip`);
+     turn to the person, or a look back if nobody is in view, or the patrol if that
+     finds nobody; walk up to them if they are not near; face them; let the body
+     gaze frame their head (`DogAimHead`, `thank_gaze_settle`); then `thank`,
+     its nod played about that tilt (`neck_from_head`). The head is the gaze's
+     (`HEAD_GAZE`) throughout. A failed step starts the search over
+     (`FailureIsRunning`), so the robot never goes back to leading with the ball;
+     taking the ball out of the grabbers ends the reaction;
    - **at the stop** (`CheckRobotAtLastCheckpoint`): person near
      (`CheckSubjectNearRobot`, `Dog_following_max_threshold`) → turn to the target,
      `indicate_target`, `show_turn_delay`, turn to the person, alert; else look back
@@ -387,7 +396,8 @@ own profile (chair, bean bag), not a head band; neither file lists any seats now
 
 ### `LED_tree.py` logic
 
-1. Load constants (no body gaze), wait for the trial start, walk up to the person
+1. Load constants (no body gaze), close the grabbers for the whole run
+   (`HoldGrabbers`), wait for the trial start, walk up to the person
    (stepped) and play `catch_attention` — no turn to them, no wiggle. If they cannot
    be reached, the shared patrol first.
 2. **Lead**: legs of `FollowRoute(paced=False)` (up to `route_lookahead` checkpoints,
@@ -511,6 +521,7 @@ settles before the first tick.
 | Leading a leg     | `route_lookahead`, `checkpoint_reached_distance`, `route_turn_min_deg`                                           | `FollowRoute`, the dog tree's checkpoint turn    |
 | Getting them back | `resume_passed_margin`, `recover_retries`                                                                         | `DogResumeLeading`, the dog tree's `Retry`       |
 | Pacing            | `thank_delay`, `show_turn_delay`                                                                                  | the dog tree's `ConfiguredTimer`s                |
+| Grabbers, ball    | `ball_grip_left`, `ball_grip_right`, `thank_gaze_settle`                                                          | `HoldGrabbers`, `DogAimHead`                     |
 | Accessory poses   | `neck_seek_pos`, `neck_level_pos`, `gripper_left_neutral`, `gripper_right_neutral`                                | `AccessoryCommander`                             |
 | Looking down      | `look_down_step`, `look_down_hold`, `look_down_cooldown`, `look_down_cue_age`                                    | `HeadLookDown` in `WaitForPerson`, `GlanceBack`  |
 | Body gaze (dog)   | `body_gaze_enabled`, `body_gaze_*`, `body_profiles`, `seats`                                                     | `BodyGaze`, started by the dog tree's loader     |

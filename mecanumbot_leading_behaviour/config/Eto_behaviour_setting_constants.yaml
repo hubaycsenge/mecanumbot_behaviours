@@ -106,6 +106,15 @@ bottom_up_tree_node:
     thank_delay: 1.0
     show_turn_delay: 2.0
 
+    # ----- Closed grabbers, and the handed-over ball ----------------------------
+    # The closed grabbers (the fetch tree's pair, which grips a tennis ball; the
+    # neutral 6.83 / 3.36 is open): held by the LED tree for the whole run, and
+    # by the dog tree from the moment the ball is handed over. Then how long
+    # the dog tree's body gaze gets to frame the person before the nod [s].
+    ball_grip_left: 5.2
+    ball_grip_right: 5.0
+    thank_gaze_settle: 0.6
+
     # ----- Accessory poses -----------------------------------------------------
     # Shifted by -0.79 on 2026-11-25: the 2026-10-21 neck recalibration (lens
     # level at ~505 ticks, not ~584) moved body_gaze_min/max_pos by -0.79 but not
@@ -214,6 +223,17 @@ bottom_up_tree_node:
     # 0.31 m). Old values: 3 (3.0856, 2.71323), 4 (0.868964, 1.64207),
     # 5 (1.26218, 3.32685). Check with `ros2 run mecanumbot_leading_behaviour
     # check_route` on the robot.
+    #
+    # Waypoint 8 added on 2026-12-09. On 2026-12-03 the participant did not walk
+    # round the second table (screen on its wall side): the straight 7->8 leg ran
+    # through the table's west corner. The new point is next to the north wall,
+    # at the foot of the perpendicular from the old waypoint 8 onto the line
+    # through waypoint 7 parallel to the wall (wall fitted at 19.4 deg on the
+    # Etho_test map), so the route turns 90 deg there: 7->8 runs along the wall
+    # 0.59 m from it, 8->9 is perpendicular to it, both >= 0.28 m from the table
+    # and screen. Old 8 and 9 are now 9 and 10, and the patrol detour's `after`
+    # moved with them. Figure and construction:
+    # ~/Documents/Ethology/Data_processing/Leading/fig_route_corner.py.
     Dog_checkpoints:
       - "{'X':-0.0632267, 'Y':1.05963, 'Z':0.0}"  # start
       - "{'X':0.147146, 'Y':1.02098, 'Z':0.0}"  # waypoint 1
@@ -223,8 +243,9 @@ bottom_up_tree_node:
       - "{'X':0.9, 'Y':3.55, 'Z':0.0}"  # waypoint 5
       - "{'X':2.46867, 'Y':4.56722, 'Z':0.0}"  # waypoint 6
       - "{'X':1.71807, 'Y':5.74686, 'Z':0.0}"  # waypoint 7
-      - "{'X':0.349798, 'Y':4.26784, 'Z':0.0}"  # waypoint 8
-      - "{'X':-1.40364, 'Y':3.06028, 'Z':0.0}"  # waypoint 9 (2026-11-26; was -1.19356, 3.31065)
+      - "{'X':0.037, 'Y':5.157, 'Z':0.0}"  # waypoint 8 (added 2026-12-09, see above)
+      - "{'X':0.349798, 'Y':4.26784, 'Z':0.0}"  # waypoint 9 (was 8 until 2026-12-09)
+      - "{'X':-1.40364, 'Y':3.06028, 'Z':0.0}"  # waypoint 10 (2026-11-26; was -1.19356, 3.31065; was 9 until 2026-12-09)
       - "{'X':-1.66242, 'Y':3.06028, 'Z':0.0}"  # target
 
     # Places the search patrol looks from that the route never leads through
@@ -238,9 +259,10 @@ bottom_up_tree_node:
     # Read off that day's scans: the clearest point of the pocket south-east of
     # the bar, 0.46 m from the nearest return (further west the gaps between
     # the bar, the pieces and the wall are under 0.35 m). Searched between
-    # waypoints 8 and 9 in either direction.
+    # waypoints 8 and 9 in either direction (9 and 10 since waypoint 8 was
+    # added on 2026-12-09).
     patrol_detours:
-      - "{'after': 8, 'x': 0.10, 'y': 2.20}"  # behind the west screens
+      - "{'after': 9, 'x': 0.10, 'y': 2.20}"  # behind the west screens
 
     LED_start_setting:
       - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid

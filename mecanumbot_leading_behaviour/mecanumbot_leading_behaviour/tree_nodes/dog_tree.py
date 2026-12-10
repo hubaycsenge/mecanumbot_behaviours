@@ -10,8 +10,8 @@ person, and looks back for them at every checkpoint.
   on to the next checkpoint (`DogResumeLeading`).
 * **At every checkpoint: the look back.** A slow full turn (`GlanceBack`) that
   stops on the first person it sees and turns onto them. During that turn --
-  and only then -- the head follows the body gaze, which frames where an
-  adult's head should be (1.5-2.0 m tall people: the `standing` band in
+  and otherwise only in the ball reaction below -- the head follows the body
+  gaze, which frames where an adult's head should be (1.5-2.0 m tall people: the `standing` band in
   `body_profiles`) at the range the LiDAR gives, and with nobody person-like in
   view, the head of somebody standing just behind the nearest thing in front of
   the camera, so a person behind a screen is looked for over its top
@@ -41,8 +41,13 @@ person, and looks back for them at every checkpoint.
     if they are found;
   - nobody is found: the patrol, then back to the stop.
 * **The ball.** The moment `has_object` turns true, wherever the robot is in
-  the loop: turn to the person (look back for them if nobody is in view), walk
-  up to them if they are too far, and thank them.
+  the loop: close the grabbers on it and keep them closed for the rest of the
+  run (every later gesture and head move included), then turn to the person --
+  look back for them if nobody is in view, patrol if the look back finds
+  nobody -- walk up to them if they are too far, face them, and thank them
+  with a nod played about the tilt the body gaze has aimed at their head. The
+  head is the gaze's throughout. Until the thank-you is made the robot keeps
+  trying; it does not go back to leading with the ball.
 
 What changed from the tree before 2026-12-02: the look back was paced
 (`DogCheckInDue`: every checkpoint, every 20 s, or when the human went quiet)
@@ -57,6 +62,7 @@ import py_trees
 
 from mecanumbot_leading_behaviour.behaviours.LED_behaviours import (
     CheckSubjectNearRobot,
+    HoldGrabbers,
 )
 from mecanumbot_leading_behaviour.behaviours.blackboard_managers import (
     GESTURE_SCRIPTS,
@@ -64,6 +70,7 @@ from mecanumbot_leading_behaviour.behaviours.blackboard_managers import (
     ConstantParamsToBlackboard,
 )
 from mecanumbot_leading_behaviour.behaviours.dog_behaviours import (
+    DogAimHead,
     DogBehaviourSequence,
     DogResumeLeading,
 )
@@ -280,23 +287,64 @@ def create_stop():
 
 
 def create_ball_reaction():
-    """Turn to the person (find them if need be), reach them if far, and thank them."""
-    face = py_trees.composites.Selector(name="FaceBallGiver", memory=True)
-    face.add_children(
+    """
+    Hold the ball, find the person who gave it, face them, and thank them.
+
+    The grabbers close on the ball first and stay closed (`HoldGrabbers`). The
+    person is found the cheapest way that works -- turn to them if they are
+    tracked, else look back, else the patrol -- and walked up to if far. The
+    head is the body gaze's throughout (`HEAD_GAZE`): framing where their head
+    should be at the range the LiDAR gives, as in the look backs. The nod is
+    played about the tilt the gaze settles on, so it is aimed at them.
+
+    While the ball is held nothing else runs: a step that fails (the person
+    lost again on the way to them) starts the search over rather than handing
+    the robot back to leading.
+    """
+    find = py_trees.composites.Selector(name="FindBallGiver", memory=True)
+    find.add_children(
         [
-            TurnToward(name="TurnTowardBallGiver", target_type=SUBJECT, direction=SHORTEST),
+            TurnToward(
+                name="TurnTowardBallGiver",
+                target_type=SUBJECT,
+                direction=SHORTEST,
+                head=HEAD_GAZE,
+            ),
             create_look_back("Ball"),
+            create_patrol("Ball"),
         ]
     )
-    thank = py_trees.composites.Sequence(name="BallReactionSeq", memory=True)
+    near = py_trees.composites.Selector(name="BallNearOrApproach", memory=True)
+    near.add_children(
+        [
+            CheckSubjectNearRobot(name="BallSubjectNear"),
+            Approach(
+                name="BallApproachSubject",
+                target_type=SUBJECT,
+                mode="stepped",
+                head=HEAD_GAZE,
+            ),
+        ]
+    )
+    react = py_trees.composites.Sequence(name="BallReactionSteps", memory=True)
+    react.add_children(
+        [
+            HoldGrabbers(name="HoldBall"),
+            find,
+            near,
+            TurnToward(name="TurnTowardThanked", target_type=SUBJECT, head=HEAD_GAZE),
+            DogAimHead(name="AimHeadToThank"),
+            DogBehaviourSequence("DogThank", "thank", neck_from_head=True),
+            ConfiguredTimer(name="ThankDelayTimer", key="thank_delay"),
+        ]
+    )
+    # memory=False: the ball is checked on every tick, so the reaction stops if
+    # it is taken out of the grabbers.
+    thank = py_trees.composites.Sequence(name="BallReactionSeq", memory=False)
     thank.add_children(
         [
             CheckRobotHasBall(name="CheckIfBallGiven"),
-            face,
-            create_get_near("Ball"),
-            TurnToward(name="TurnTowardThanked", target_type=SUBJECT),
-            DogBehaviourSequence("DogThank", "thank"),
-            ConfiguredTimer(name="ThankDelayTimer", key="thank_delay"),
+            py_trees.decorators.FailureIsRunning(name="KeepTryingToThank", child=react),
         ]
     )
     return thank
