@@ -40,10 +40,10 @@ LEADING_DEFAULTS = {
     # --- closed grabbers, and the handed-over ball -----------------------------
     # The grabber positions held closed for the rest of the run (`HoldGrabbers`):
     # by the LED tree from loading, by the dog tree once the ball is handed
-    # over. The real robot's closed pair, as the gesture scripts write it; the
-    # neutral pair (6.83, 3.36) is open, and ~5.1 each points straight ahead.
-    "ball_grip_left": 3.19,
-    "ball_grip_right": 7.05,
+    # over. Measured on the robot: (7.05, 3.19) is closed, (3.19, 7.05) fully
+    # open, ~5.1 each straight ahead; the neutral (6.83, 3.36) is near closed.
+    "ball_grip_left": 7.05,
+    "ball_grip_right": 3.19,
     # How long the body gaze gets to frame the person's head before the
     # thank-you nod is played about that tilt (`DogAimHead`) [s].
     "thank_gaze_settle": 0.6,

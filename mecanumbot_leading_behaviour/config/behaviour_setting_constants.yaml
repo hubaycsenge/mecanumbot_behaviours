@@ -154,13 +154,14 @@ bottom_up_tree_node:
 
     # ----- Closed grabbers, and the handed-over ball ----------------------------
     # The closed grabbers: held by the LED tree for the whole run, and by the
-    # dog tree from the moment the ball is handed over. Real-robot values, the
-    # pair this file's gesture scripts call "gripper closed": open is 6.83 /
-    # 3.36, and ~5.1 each points both shafts straight ahead (the fetch/seek
-    # 5.2 / 5.0 pair, sized in the simulator, until 2026-12-10). Then how long
-    # the dog tree's body gaze gets to frame the person before the nod [s].
-    ball_grip_left: 3.19
-    ball_grip_right: 7.05
+    # dog tree from the moment the ball is handed over. Measured on the robot
+    # on 2026-12-10: ~5.1 each points both shafts straight ahead, 3.19 / 7.05
+    # spreads them fully OPEN (the gesture scripts below label that pair
+    # "closed" -- the labels are swapped), and 7.05 / 3.19 closes them; the
+    # neutral 6.83 / 3.36 is just short of closed. Then how long the dog
+    # tree's body gaze gets to frame the person before the nod [s].
+    ball_grip_left: 7.05
+    ball_grip_right: 3.19
     thank_gaze_settle: 0.6
 
     # ----- Accessory poses -----------------------------------------------------

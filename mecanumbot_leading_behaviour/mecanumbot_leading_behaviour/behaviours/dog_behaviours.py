@@ -56,6 +56,7 @@ class DogBehaviourSequence(py_trees.behaviour.Behaviour):
         self.seq_key, self.times_key = GESTURE_KEYS[mode]
 
         self.blackboard = self.attach_blackboard_client(name=name)
+        register_param_keys(self.blackboard, "body_gaze_min_pos", "body_gaze_max_pos")
         for seq_key, times_key in GESTURE_KEYS.values():
             self.blackboard.register_key(
                 key=seq_key, access=py_trees.common.Access.READ
@@ -76,7 +77,14 @@ class DogBehaviourSequence(py_trees.behaviour.Behaviour):
         self.delays = getattr(self.blackboard, self.times_key)
         self.necks = [cmd.n_pos for cmd in self.gesture or ()]
         if self.neck_from_head:
-            self.necks = neck_about(AccessoryCommander._last_neck_pos, self.necks)
+            # Inside the neck's safe range: past body_gaze_max_pos it hits its
+            # stop and the AX-12A turns its torque off (`gesture_offsets`).
+            self.necks = neck_about(
+                AccessoryCommander._last_neck_pos,
+                self.necks,
+                low=float(constant(self.blackboard, "body_gaze_min_pos")),
+                high=float(constant(self.blackboard, "body_gaze_max_pos")),
+            )
 
     def update(self):
         if not self.gesture or not self.delays:
