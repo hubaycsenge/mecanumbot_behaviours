@@ -80,5 +80,6 @@ def test_the_ethology_lab_searches_behind_the_west_screens():
     detours = [ast.literal_eval(entry) for entry in params["patrol_detours"]]
     patrol = with_detours(route, detours, point)
     assert len(patrol) == len(route) + 1
-    # between waypoints 8 and 9, the last stretch of the route
-    assert patrol.index((0.10, 2.20)) == 9
+    # between waypoints 9 and 10, the last stretch of the route (8 and 9
+    # until waypoint 8 was added next to the north wall on 2026-12-09)
+    assert patrol.index((0.10, 2.20)) == 10

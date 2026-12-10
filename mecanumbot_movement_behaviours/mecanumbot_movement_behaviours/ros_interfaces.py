@@ -549,6 +549,11 @@ class AccessoryCommander:
     level_pos = NECK_LEVEL_POS
     gripper_left = GRIPPER_LEFT_NEUTRAL
     gripper_right = GRIPPER_RIGHT_NEUTRAL
+    # The grip held on an object, (left, right), or None. While it is set every
+    # command closes the grabbers on it, whatever grabber positions the caller
+    # passed: a gesture script written for an empty grabber, or a head move
+    # filling in the neutral (open) pair, must not drop what the robot holds.
+    _held_grip = None
 
     @classmethod
     def configure(cls, seek_pos=None, level_pos=None, gripper_left=None, gripper_right=None):
@@ -562,6 +567,21 @@ class AccessoryCommander:
         if gripper_right is not None:
             cls.gripper_right = float(gripper_right)
 
+    @classmethod
+    def hold_grip(cls, left, right):
+        """Close the grabbers on `(left, right)` in every command until released."""
+        cls._held_grip = (float(left), float(right))
+
+    @classmethod
+    def release_grip(cls):
+        """Stop holding: commands carry their own grabber positions again."""
+        cls._held_grip = None
+
+    @classmethod
+    def holding(cls):
+        """Say whether the grabbers are being held closed on an object."""
+        return cls._held_grip is not None
+
     def __init__(self, node):
         self.node = node
         self._publisher = node.create_publisher(AccessMotorCmd, ACCESSORY_TOPIC, 10)
@@ -573,8 +593,11 @@ class AccessoryCommander:
         A caller that places the neck itself takes the head out of whichever
         named pose it was in; `keep_mode` is for the ones that move it *within*
         a named pose -- the gaze and the look-down both adjust a seeking head
-        without it ceasing to be one.
+        without it ceasing to be one. While a grip is held (`hold_grip`) the
+        grabber positions passed here are ignored.
         """
+        if self._held_grip is not None:
+            gl_pos, gr_pos = self._held_grip
         cmd = AccessMotorCmd()
         cmd.n_pos = float(n_pos)
         cmd.gl_pos = float(self.gripper_left if gl_pos is None else gl_pos)

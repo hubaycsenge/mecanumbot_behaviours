@@ -93,7 +93,9 @@ def node():
     BodyGaze._instance = None
     BodyGaze._steered = (HEAD_SEEK, HEAD_GAZE)
     HeadLookDown._state = None
+    AccessoryCommander.release_grip()
     yield _Node()
+    AccessoryCommander.release_grip()
     AccessoryCommander._last_neck_pos = None
     AccessoryCommander._head_mode = None
     AccessoryCommander.configure(seek_pos=saved[0], level_pos=saved[1])
@@ -280,3 +282,50 @@ class TestGazeOnlyInALookBack:
     def test_without_a_gaze_the_look_back_head_is_the_seeking_pose(self, node):
         AccessoryCommander(node).look(HEAD_GAZE)
         assert node.neck_commands() == [6.5]
+
+
+class TestHeldGrip:
+    """Once the robot holds a ball, nothing that moves the head may open the grabbers."""
+
+    @staticmethod
+    def grips(node):
+        return [
+            (cmd.gl_pos, cmd.gr_pos)
+            for cmd in node.publishers[ros_interfaces.ACCESSORY_TOPIC].sent
+        ]
+
+    def test_without_a_hold_a_command_carries_its_own_grabbers(self, node):
+        head = AccessoryCommander(node)
+        head.send(6.0, 3.19, 7.05)
+        head.send(6.0)
+        neutral = (AccessoryCommander.gripper_left, AccessoryCommander.gripper_right)
+        assert self.grips(node) == [(3.19, 7.05), neutral]
+
+    def test_a_held_grip_overrides_gestures_and_head_moves(self, node):
+        head = AccessoryCommander(node)
+        AccessoryCommander.hold_grip(5.2, 5.0)
+        head.send(7.0, 7.05, 3.19)  # a gesture step written as "gripper open"
+        head.look(HEAD_LEVEL)  # a head move filling in the neutral (open) pair
+        head.send(6.5)
+        assert self.grips(node) == [(5.2, 5.0)] * 3
+        assert node.neck_commands() == [7.0, 6.0, 6.5]
+
+    def test_the_gaze_keeps_the_grip_too(self, node):
+        start_gaze(node)
+        head = AccessoryCommander(node)
+        AccessoryCommander.hold_grip(5.2, 5.0)
+        head.send(6.0)
+        head.look(HEAD_GAZE)
+        lidar_sees(node, (1.0, 0.0))
+        tick(node)
+        assert len(self.grips(node)) >= 2
+        assert set(self.grips(node)) == {(5.2, 5.0)}
+
+    def test_released_the_grabbers_follow_the_commands_again(self, node):
+        head = AccessoryCommander(node)
+        AccessoryCommander.hold_grip(5.2, 5.0)
+        assert AccessoryCommander.holding()
+        AccessoryCommander.release_grip()
+        assert not AccessoryCommander.holding()
+        head.send(6.0, 3.19, 7.05)
+        assert self.grips(node) == [(3.19, 7.05)]

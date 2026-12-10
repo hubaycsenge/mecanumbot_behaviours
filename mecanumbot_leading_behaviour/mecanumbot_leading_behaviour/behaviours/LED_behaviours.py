@@ -195,6 +195,45 @@ class LEDBehaviourSequence(py_trees.behaviour.Behaviour):
         return request
 
 
+class HoldGrabbers(py_trees.behaviour.Behaviour):
+    """
+    Close the grabbers and keep them closed for the rest of the run; SUCCESS.
+
+    From here on every neck command and gesture script closes the grabbers on
+    `ball_grip_left` / `ball_grip_right` instead of moving them
+    (`AccessoryCommander.hold_grip`): the neutral pair a head move fills in is
+    open, and the dog tree's `indicate_target` waves the grabbers. The dog tree
+    runs this the moment the ball is handed over, so it does not let go of it;
+    the LED tree runs it on loading, so it commutes with its grabbers closed
+    from start to end.
+    """
+
+    def __init__(self, name="HoldGrabbers"):
+        super().__init__(name)
+        self.blackboard = self.attach_blackboard_client(name=name)
+        register_param_keys(self.blackboard, "ball_grip_left", "ball_grip_right")
+
+    def setup(self, **kwargs):
+        self.node = kwargs["node"]
+        self.accessories = AccessoryCommander(self.node)
+        self.logger.info(f"{self.name}: Setup complete")
+
+    def update(self):
+        if not AccessoryCommander.holding():
+            left = float(constant(self.blackboard, "ball_grip_left"))
+            right = float(constant(self.blackboard, "ball_grip_right"))
+            AccessoryCommander.hold_grip(left, right)
+            neck = AccessoryCommander._last_neck_pos
+            self.accessories.send(
+                AccessoryCommander.level_pos if neck is None else neck, keep_mode=True
+            )
+            self.node.get_logger().info(
+                f"{self.name}: closing the grabbers (gl_pos={left:.2f}, "
+                f"gr_pos={right:.2f}) and holding them"
+            )
+        return py_trees.common.Status.SUCCESS
+
+
 class LevelHead(py_trees.behaviour.Behaviour):
     """
     Park the head at the level pose, and return SUCCESS.

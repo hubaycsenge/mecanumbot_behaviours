@@ -72,8 +72,10 @@ class Approach(py_trees.behaviour.Behaviour):
         sight_timeout=None,
         retries=None,
         keys=None,
+        head=HEAD_SEEK,
     ):
         super().__init__(name)
+        self.head = head
         self.target_type = target_type
         self.mode = mode
         self.target_timeout = target_timeout
@@ -130,8 +132,10 @@ class Approach(py_trees.behaviour.Behaviour):
         # brings them closer and takes more of them out of the top of the
         # frame. Where a gaze is running, hand it the head for the walk. Without
         # one the approach leaves the head alone, as it always has.
+        # `head` names the mode it is handed over in: `HEAD_GAZE` where a tree
+        # lets the gaze steer only some movements (`BodyGaze.steer_only`).
         if self.people is not None and BodyGaze.running():
-            self.accessories.look(HEAD_SEEK)
+            self.accessories.look(self.head)
         self.node.get_logger().info(f"{self.name}: approaching the {self.target_type}")
 
     def terminate(self, new_status):

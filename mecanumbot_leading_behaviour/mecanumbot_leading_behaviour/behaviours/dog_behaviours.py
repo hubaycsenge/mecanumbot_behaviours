@@ -7,6 +7,7 @@ from mecanumbot_leading_behaviour.behaviours.defaults import (
     register_param_keys,
     resolve,
 )
+from mecanumbot_leading_behaviour.behaviours.gesture_offsets import neck_about
 from mecanumbot_movement_behaviours.geometry import (
     distance_xy,
     human_is_ahead_on_route,
@@ -17,6 +18,7 @@ from mecanumbot_movement_behaviours.pacing import check_in_due
 from mecanumbot_movement_behaviours.ros_interfaces import (
     AccessoryCommander,
     FollowedSubjectTracker,
+    HEAD_GAZE,
     HEAD_SEEK,
     PeopleTracker,
     RobotPoseTracker,
@@ -35,8 +37,17 @@ GESTURE_KEYS = {
 class DogBehaviourSequence(py_trees.behaviour.Behaviour):
     """Play one timed accessory-gesture sequence from the blackboard."""
 
-    def __init__(self, name="DogBehaviourSequence", mode="indicate_target"):
+    def __init__(self, name="DogBehaviourSequence", mode="indicate_target", neck_from_head=False):
+        """
+        Play the gesture `mode`.
+
+        `neck_from_head` plays the script's neck moves about wherever the head
+        is when the gesture starts (`gesture_offsets.neck_about`) instead of at
+        the absolute positions written in it -- for a nod at a person the body
+        gaze has just framed.
+        """
         super().__init__(name)
+        self.neck_from_head = neck_from_head
         if mode not in GESTURE_KEYS:
             raise ValueError(
                 f"unknown Dog behaviour mode '{mode}', expected one of {sorted(GESTURE_KEYS)}"
@@ -63,6 +74,9 @@ class DogBehaviourSequence(py_trees.behaviour.Behaviour):
         self.next_send_time = None
         self.gesture = getattr(self.blackboard, self.seq_key)
         self.delays = getattr(self.blackboard, self.times_key)
+        self.necks = [cmd.n_pos for cmd in self.gesture or ()]
+        if self.neck_from_head:
+            self.necks = neck_about(AccessoryCommander._last_neck_pos, self.necks)
 
     def update(self):
         if not self.gesture or not self.delays:
@@ -89,9 +103,43 @@ class DogBehaviourSequence(py_trees.behaviour.Behaviour):
 
     def _send_command(self, now):
         cmd = self.gesture[self.index]
-        self.accessories.send(cmd.n_pos, cmd.gl_pos, cmd.gr_pos)
+        # The grabber positions are ignored while a ball is held (`hold_grip`).
+        self.accessories.send(self.necks[self.index], cmd.gl_pos, cmd.gr_pos)
         self.next_send_time = now + duration(self.delays[self.index])
         self.index += 1
+
+
+class DogAimHead(py_trees.behaviour.Behaviour):
+    """
+    Hand the head to the body gaze and give it `thank_gaze_settle` s; SUCCESS.
+
+    The gaze (LiDAR range + body profiles) tilts the head to where the
+    person's head should be, on a 5 Hz timer of its own. A turn that ends
+    already facing the person may finish before that timer has run, so the
+    nod that follows would start from a stale tilt; this waits for it.
+    """
+
+    def __init__(self, name="DogAimHead", settle=None):
+        super().__init__(name)
+        self.settle = settle
+        self.blackboard = self.attach_blackboard_client(name=name)
+        register_param_keys(self.blackboard, "thank_gaze_settle")
+
+    def setup(self, **kwargs):
+        self.node = kwargs["node"]
+        self.accessories = AccessoryCommander(self.node)
+        self.logger.info(f"{self.name}: Setup complete")
+
+    def initialise(self):
+        self.accessories.look(HEAD_GAZE)
+        settle = float(resolve(self.settle, self.blackboard, "thank_gaze_settle"))
+        self.until = self.node.get_clock().now() + duration(settle)
+
+    def update(self):
+        if self.node.get_clock().now() < self.until:
+            self.feedback_message = "letting the body gaze frame the person"
+            return py_trees.common.Status.RUNNING
+        return py_trees.common.Status.SUCCESS
 
 
 class DogCheckFollowing(py_trees.behaviour.Behaviour):

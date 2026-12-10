@@ -4,8 +4,10 @@ The tunables the leading conditions add to the movement library's own.
 Eight values are about *this* experiment rather than about moving: the pauses
 that pace the signalling, how many recovery attempts a lost human is worth, how
 far past a checkpoint somebody has to be standing before that stretch counts
-as walked, and the four settings of the LED condition's lead signal. Everything else a leading tree tunes belongs to the behaviours it
-borrows, and its default lives with them in
+as walked, the four settings of the LED condition's lead signal, and how the
+trees close the grabbers and the dog tree aims its head to thank.
+Everything else a leading tree tunes belongs to the behaviours it borrows, and
+its default lives with them in
 `mecanumbot_movement_behaviours.defaults`.
 
 `LOADED_DEFAULTS` is what a tree hands to `ParamsToBlackboard`, and `REQUIRED`
@@ -35,6 +37,16 @@ LEADING_DEFAULTS = {
     # --- pacing of the signalling ---------------------------------------------
     "thank_delay": 1.0,
     "show_turn_delay": 2.0,
+    # --- closed grabbers, and the handed-over ball -----------------------------
+    # The grabber positions held closed for the rest of the run (`HoldGrabbers`):
+    # by the LED tree from loading, by the dog tree once the ball is handed
+    # over. The fetch tree's closed pair, which grips a tennis ball; the
+    # neutral pair (6.83, 3.36) is open.
+    "ball_grip_left": 5.2,
+    "ball_grip_right": 5.0,
+    # How long the body gaze gets to frame the person's head before the
+    # thank-you nod is played about that tilt (`DogAimHead`) [s].
+    "thank_gaze_settle": 0.6,
     # --- the LED condition's signal while it leads -----------------------------
     # What the flow of the light follows: "target" sends it towards the side
     # the destination lies on once that is off the robot's heading, "none"

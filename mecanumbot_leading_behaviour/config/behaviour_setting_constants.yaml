@@ -152,6 +152,15 @@ bottom_up_tree_node:
     thank_delay: 1.0  # after thanking, before carrying on
     show_turn_delay: 2.0  # after asking for attention, before turning to the target
 
+    # ----- Closed grabbers, and the handed-over ball ----------------------------
+    # The closed grabbers (the fetch tree's pair, which grips a tennis ball; the
+    # neutral 6.83 / 3.36 is open): held by the LED tree for the whole run, and
+    # by the dog tree from the moment the ball is handed over. Then how long
+    # the dog tree's body gaze gets to frame the person before the nod [s].
+    ball_grip_left: 5.2
+    ball_grip_right: 5.0
+    thank_gaze_settle: 0.6
+
     # ----- Accessory poses -----------------------------------------------------
     # n_pos is the neck-mounted camera tilt (2.0 .. 8.6, larger looks further
     # up). The seeking pose does double duty: it reads as the robot seeking

@@ -26,6 +26,10 @@ in this condition, and it holds the fixed `neck_seek_pos` / `neck_level_pos`.
   stopped, the robot walks up to them and plays `catch_attention`, and leads
   on to the stop again. Only if it gets back to the start without seeing
   anybody does it search with the shared patrol (`tree_common`).
+* **The grabbers** are closed as soon as the constants are loaded and stay
+  closed for the whole run (`HoldGrabbers`, `ball_grip_left` /
+  `ball_grip_right`): the robot commutes with them closed, and a ball handed
+  over is held, never dropped.
 * **The ball**, whenever `has_object` turns true: turn to the person and play
   `thank` on the panels facing them.
 
@@ -42,6 +46,7 @@ import py_trees
 from mecanumbot_leading_behaviour.behaviours.LED_behaviours import (
     LEAD_KEYS,
     CheckSubjectNearRobot,
+    HoldGrabbers,
     LEDBehaviourSequence,
     LEDLeadSignal,
     LEDTargetDirection,
@@ -273,6 +278,8 @@ def create_root(yaml_path=None):
                 scripts=LED_SCRIPTS,
                 required=tuple(LEAD_KEYS.values()),
             ),
+            # Grabbers closed for the whole run, ball or no ball.
+            HoldGrabbers(name="CloseGrabbers"),
             WaitForTrialStart(name="WaitForTrialStart"),
             create_opening(),
             DogResumeLeading(name="ResumeAfterFirstGreet"),
