@@ -2,6 +2,7 @@
 
 import py_trees
 
+from mecanumbot_leading_behaviour.wifi import wifi_constants_filename
 from mecanumbot_leading_behaviour.behaviours.LED_behaviours import LEDBehaviourSequence
 from mecanumbot_leading_behaviour.behaviours.blackboard_managers import (
     LED_SCRIPTS,
@@ -25,7 +26,8 @@ from mecanumbot_leading_behaviour.tree_nodes.tree_common import (
 )
 
 TREE_NAME = "bottom_up_tree"
-DEFAULT_YAML_FILENAME = "behaviour_setting_constants.yaml"
+# With no --yaml_path, the file the Wi-Fi network selects (`wifi.py`).
+DEFAULT_YAML_FILENAME = wifi_constants_filename()
 
 
 def get_yaml_path():

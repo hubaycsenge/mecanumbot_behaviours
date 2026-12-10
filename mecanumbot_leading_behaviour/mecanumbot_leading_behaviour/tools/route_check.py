@@ -43,6 +43,7 @@ from rclpy.node import Node
 
 from mecanumbot_bt_config.decoders import decode
 from mecanumbot_bt_config.params import load_params
+from mecanumbot_leading_behaviour.wifi import wifi_constants_filename
 from mecanumbot_leading_behaviour.behaviours.defaults import file_constant
 from mecanumbot_movement_behaviours.geometry import (
     bearing_to,
@@ -54,7 +55,8 @@ from mecanumbot_movement_behaviours.ros_interfaces import RobotPoseTracker
 from mecanumbot_leading_behaviour.tree_nodes.tree_common import resolve_yaml_path
 
 TREE_NAME = "route_check"
-DEFAULT_YAML_FILENAME = "Eto_behaviour_setting_constants.yaml"
+# With no --yaml_path, the file the Wi-Fi network selects (`wifi.py`).
+DEFAULT_YAML_FILENAME = wifi_constants_filename()
 
 PLAN_TO_POSE_ACTION = "/compute_path_to_pose"
 PLAN_THROUGH_POSES_ACTION = "/compute_path_through_poses"

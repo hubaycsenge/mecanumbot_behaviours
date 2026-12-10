@@ -31,7 +31,6 @@ localized against the room's map, the LED service for the LED condition).
 """
 
 import os
-import subprocess
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -44,6 +43,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
+from mecanumbot_leading_behaviour.wifi import constants_filename, get_wifi_ssid
 
 PERCEPTION_LAUNCH = os.path.join(
     get_package_share_directory("mecanumbot_sensorprocess_smart"),
@@ -52,42 +52,8 @@ PERCEPTION_LAUNCH = os.path.join(
 )
 
 
-def get_wifi_ssid():
-    # Prefer nmcli if available
-    try:
-        out = subprocess.check_output(
-            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=2,
-        )
-        for line in out.splitlines():
-            if line.startswith("yes:"):
-                return line.split(":", 1)[1].strip()
-    except Exception:
-        pass
-
-    # Fallback to iwgetid
-    try:
-        out = subprocess.check_output(
-            ["iwgetid", "-r"], stderr=subprocess.DEVNULL, text=True, timeout=2
-        )
-        return out.strip() if out.strip() else None
-    except Exception:
-        pass
-
-    return None
-
-
 def choose_default_param_file(ssid, pkg_dir):
-    if ssid == "MecanumNet":
-        return os.path.join(pkg_dir, "config", "behaviour_setting_constants.yaml")
-    if ssid == "MecanumetoNet":
-        return os.path.join(pkg_dir, "config", "Eto_behaviour_setting_constants.yaml")
-    # Fallback
-    if ssid == "APOLLO2028":
-        return os.path.join(pkg_dir, "config", "behaviour_setting_constants.yaml")
-    return os.path.join(pkg_dir, "config", "behaviour_setting_constants.yaml")
+    return os.path.join(pkg_dir, "config", constants_filename(ssid))
 
 
 def generate_launch_description():

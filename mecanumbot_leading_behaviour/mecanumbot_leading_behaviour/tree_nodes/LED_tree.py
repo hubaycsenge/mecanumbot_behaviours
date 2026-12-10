@@ -43,6 +43,7 @@ body gaze tilted the head while the robot looked for the person.
 
 import py_trees
 
+from mecanumbot_leading_behaviour.wifi import wifi_constants_filename
 from mecanumbot_leading_behaviour.behaviours.LED_behaviours import (
     LEAD_KEYS,
     CheckSubjectNearRobot,
@@ -83,7 +84,8 @@ from mecanumbot_movement_behaviours.targets import (
 from mecanumbot_movement_behaviours.turning import SHORTEST
 
 TREE_NAME = "LED_tree"
-DEFAULT_YAML_FILENAME = "Eto_behaviour_setting_constants.yaml"
+# With no --yaml_path, the file the Wi-Fi network selects (`wifi.py`).
+DEFAULT_YAML_FILENAME = wifi_constants_filename()
 
 
 def get_yaml_path():

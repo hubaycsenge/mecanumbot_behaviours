@@ -60,6 +60,7 @@ lifted -- through every approach, turn and wait -- framing the whole body.
 
 import py_trees
 
+from mecanumbot_leading_behaviour.wifi import wifi_constants_filename
 from mecanumbot_leading_behaviour.behaviours.LED_behaviours import (
     CheckSubjectNearRobot,
     HoldGrabbers,
@@ -96,7 +97,8 @@ from mecanumbot_movement_behaviours.targets import CHECKPOINT, PATROL, SUBJECT, 
 from mecanumbot_movement_behaviours.turning import SHORTEST
 
 TREE_NAME = "dog_tree"
-DEFAULT_YAML_FILENAME = "Eto_behaviour_setting_constants.yaml"
+# With no --yaml_path, the file the Wi-Fi network selects (`wifi.py`).
+DEFAULT_YAML_FILENAME = wifi_constants_filename()
 
 # A leg is never cut short for a trailing human: the look back is made at the
 # checkpoint, not wherever the robot happened to notice.

@@ -153,12 +153,14 @@ bottom_up_tree_node:
     show_turn_delay: 2.0  # after asking for attention, before turning to the target
 
     # ----- Closed grabbers, and the handed-over ball ----------------------------
-    # The closed grabbers (the fetch tree's pair, which grips a tennis ball; the
-    # neutral 6.83 / 3.36 is open): held by the LED tree for the whole run, and
-    # by the dog tree from the moment the ball is handed over. Then how long
+    # The closed grabbers: held by the LED tree for the whole run, and by the
+    # dog tree from the moment the ball is handed over. Real-robot values, the
+    # pair this file's gesture scripts call "gripper closed": open is 6.83 /
+    # 3.36, and ~5.1 each points both shafts straight ahead (the fetch/seek
+    # 5.2 / 5.0 pair, sized in the simulator, until 2026-12-10). Then how long
     # the dog tree's body gaze gets to frame the person before the nod [s].
-    ball_grip_left: 5.2
-    ball_grip_right: 5.0
+    ball_grip_left: 3.19
+    ball_grip_right: 7.05
     thank_gaze_settle: 0.6
 
     # ----- Accessory poses -----------------------------------------------------
