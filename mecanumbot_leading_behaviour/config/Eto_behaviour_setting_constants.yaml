@@ -20,11 +20,11 @@
 bottom_up_tree_node:
   ros__parameters:
     init_delay:                  0.0      # Delay before the tree starts acting [s]
-    robot_closeness_threshold:   1.25     # Minimum approach distance; below this the robot risks hitting the subject [m]
+    robot_closeness_threshold:   1.0      # Minimum approach distance; below this the robot risks hitting the subject [m]
     robot_approach_distance:     2.0      # How far the robot advances in one step [m]
     target_reached_threshold:    1.5      # Distance between target and subject that counts as arrived [m]
-    visibility_time_threshold:   1.0      # Age of the last subject fix before it is stale [s]
-    Dog_following_max_threshold: 2.0      # Largest distance difference that still counts as following [m]
+    visibility_time_threshold:   0.5      # Age of the last subject fix before it is stale [s]
+    Dog_following_max_threshold: 1.5      # Largest distance difference that still counts as following [m]
     Dog_max_wander_allowed:      2        # Wander events tolerated before the subject is considered lost [count]
 
     # ======================================================================
@@ -119,11 +119,11 @@ bottom_up_tree_node:
 
     # ----- Accessory poses -----------------------------------------------------
     # Shifted by -0.79 on 2026-11-25: the 2026-10-21 neck recalibration (lens
-    # level at ~505 ticks, not ~584) moved body_gaze_min/max_pos by -0.79 but not
-    # these two, so they had been aiming ~23 deg higher than set since then --
-    # 6.5 looked ~42 deg up, at the ceiling. The values below are the tilts they were
-    # tuned for (+19 deg).
-    neck_seek_pos: 5.71   # was 6.5
+    # level at ~505 ticks, not ~584) moved body_gaze_min/max_pos by -0.79 but
+    # not these two, so they had been aiming ~23 deg higher than set since
+    # then -- 6.5 looked ~42 deg up, at the ceiling. The values below are the
+    # tilts they were tuned for (+19 deg).
+    neck_seek_pos: 5.71  # was 6.5
     neck_level_pos: 5.71  # was 6.5
     gripper_left_neutral: 6.83
     gripper_right_neutral: 3.36
@@ -148,12 +148,13 @@ bottom_up_tree_node:
     body_gaze_candidate_timeout: 0.5  # how old the LiDAR's candidate list may be [s]
     body_gaze_camera_bearing_offset_deg: -7.5  # camera -> LiDAR bearing, as the fusion node's camera_bearing_offset_deg
     body_gaze_wedge_margin_deg: 4.0  # a camera wedge widened this much each side before the scan is read in it
-    # 2026-11-27: one rule throughout -- the head frames the tracked participant,
-    # else the LiDAR candidates in view, else the nearest LiDAR return inside a
-    # camera detection's wedge; with none, the fixed neck_seek_pos. Removed: the
-    # subject's last place (subject_gate, subject_memory), the occluded framing
-    # (occluded_after) and the occluded rest at 2 m (rest_distance), which aimed
-    # the camera above a participant standing in the open (stress session 08:54).
+    # 2026-11-27: one rule throughout -- the head frames the tracked
+    # participant, else the LiDAR candidates in view, else the nearest LiDAR
+    # return inside a camera detection's wedge; with none, the fixed
+    # neck_seek_pos. Removed: the subject's last place (subject_gate,
+    # subject_memory), the occluded framing (occluded_after) and the occluded
+    # rest at 2 m (rest_distance), which aimed the camera above a participant
+    # standing in the open (stress session 08:54).
     LED_lead_progress_color: 2  # Colour the panels fill with as the drive progresses (green)
     LED_lead_direction: target  # target: flow towards the destination's side when it is off the heading | none: always ahead
     LED_lead_straight_band_deg: 30.0  # Destination within this of the heading counts as ahead [deg]
@@ -186,18 +187,12 @@ bottom_up_tree_node:
     # still starts at Dog_checkpoints[0].
     robot_start_pose: "{'X':0.15, 'Y':-0.12, 'Z':0.0}"
     robot_start_yaw_deg: 19.0
+    body_gaze_occluder_min_range: 0.8
+    body_gaze_occluder_behind: 0.5
 
     # Kept as found: this editor does not render these.
     body_gaze_enabled: true
-    # 2026-12-02: the dog-inspired tree's gaze runs only while it looks back
-    # (and patrols), and frames where an adult's HEAD should be -- a person of
-    # 1.5-2.0 m has their head between 1.25 and 2.0 m -- rather than the whole
-    # body: the 'standing' band in body_profiles. With nothing person-like in
-    # view it frames a head body_gaze_occluder_behind m beyond the nearest
-    # LiDAR return across the camera's view, i.e. behind a screen.
     body_gaze_occluder_enabled: true
-    body_gaze_occluder_min_range: 0.8
-    body_gaze_occluder_behind: 0.5
     body_profiles: ['{''body'':''standing'', ''low'':1.25, ''high'':2.0}', '{''body'':''chair'',    ''low'':0.0,
     ''high'':1.30}', '{''body'':''bean_bag'', ''low'':0.0, ''high'':0.75}']
     LED_lead_straight: ['{''fl'':{''mode'':1, ''color'':1},''fr'':{''mode'':2, ''color'':1},''bl'':{''mode'':2,
@@ -211,8 +206,13 @@ bottom_up_tree_node:
     trial_start_camera: true
     trial_start_head: true
     trial_start_lidar: false
+    patrol_detours: ['{''after'': 8, ''x'': 0.10, ''y'': 2.20}']
+    LED_recognition_seq: ['{''fl'':{''mode'':4, ''color'':7},''fr'':{''mode'':4, ''color'':7},''bl'':{''mode'':4,
+    ''color'':7},''br'':{''mode'':4, ''color'':7}}', '{''fl'':{''mode'':4, ''color'':0},''fr'':{''mode'':4,
+    ''color'':0},''bl'':{''mode'':4, ''color'':0},''br'':{''mode'':4, ''color'':0}}']
+    LED_recognition_times: [0.5, 0.2]
 
-    # Route. [0] is the start position, [-1] is the target.
+    # Route. [0] is the start position, [-1] is the target
     #
     # Waypoints 3-5 moved on 2026-11-25. The route loops round the round
     # obstacle and came back west at waypoint 4 (0.87, 1.64), 0.3 m from the
@@ -237,7 +237,7 @@ bottom_up_tree_node:
     # moved with them. Figure and construction:
     # ~/Documents/Ethology/Data_processing/Leading/fig_route_corner.py.
     Dog_checkpoints:
-      - "{'X':-0.0632267, 'Y':1.05963, 'Z':0.0}"  # start
+      - "{'X':-0.0433173267, 'Y':0.0186462, 'Z':0.0}"  # start
       - "{'X':0.147146, 'Y':1.02098, 'Z':0.0}"  # waypoint 1
       - "{'X':3.28789, 'Y':0.938137, 'Z':0.0}"  # waypoint 2
       - "{'X':3.1, 'Y':2.75, 'Z':0.0}"  # waypoint 3
@@ -265,7 +265,6 @@ bottom_up_tree_node:
     # added on 2026-12-09).
     patrol_detours:
       - "{'after': 9, 'x': 0.10, 'y': 2.20}"  # behind the west screens
-
     LED_start_setting:
       - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid
 
@@ -316,15 +315,6 @@ bottom_up_tree_node:
       - 0.5  # black solid
       - 1.5  # pink slow blink
       - 0.5  # black wave right
-
-    # One yellow blink when the LED condition sees the person again on its way
-    # back ("recognition", 2026-12-02): solid yellow, then dark.
-    LED_recognition_seq:
-      - "{'fl':{'mode':4, 'color':7},'fr':{'mode':4, 'color':7},'bl':{'mode':4, 'color':7},'br':{'mode':4, 'color':7}}"  # yellow solid
-      - "{'fl':{'mode':4, 'color':0},'fr':{'mode':4, 'color':0},'bl':{'mode':4, 'color':0},'br':{'mode':4, 'color':0}}"  # black solid
-    LED_recognition_times:
-      - 0.5  # yellow solid
-      - 0.2  # black solid
 
     Dog_indicate_target_seq:
       - "{'n_pos':6.0,'gl_pos':3.19,'gr_pos':7.05}"  # gripper closed, look level
